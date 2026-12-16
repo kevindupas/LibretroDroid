@@ -1,8 +1,15 @@
+app/.externalNativeBuild
+app/build
+app/*.iml
+.google
+.gradle
+.idea
+*.iml
+local.properties
+libretrodroid/.cxx
 .gradle/
 .kotlin/
 build/
 .cxx/
-local.properties
 .idea/
-*.iml
 .DS_Store
