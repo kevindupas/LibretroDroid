@@ -161,12 +161,25 @@ JNIEXPORT jboolean JNICALL LibretroDroid::unserializeSRAM(int8_t* data, size_t s
         return false;
     }
 
-    if (size > sramSize) {
-        LOGE("Cannot load SRAM: size mismatch");
+    // NewGBA: a save may carry the real-time clock right after the SRAM (RETRO_MEMORY_RTC,
+    // e.g. MBC3 cartridges such as Pokemon Gold/Silver/Crystal). Same layout as mGBA's .sav files.
+    // Saves without the RTC suffix (size <= sramSize) keep loading as before.
+    size_t rtcSize = core->retro_get_memory_size(RETRO_MEMORY_RTC);
+    void *rtcState = rtcSize > 0 ? core->retro_get_memory_data(RETRO_MEMORY_RTC) : nullptr;
+    if (rtcState == nullptr) rtcSize = 0;
+
+    if (size > sramSize + rtcSize) {
+        LOGE("Cannot load SRAM: size mismatch (%zu > %zu + %zu)", size, sramSize, rtcSize);
         return false;
     }
 
-    memcpy(sramState, data, size);
+    size_t sramBytes = size < sramSize ? size : sramSize;
+    memcpy(sramState, data, sramBytes);
+
+    if (size > sramSize) {
+        memcpy(rtcState, data + sramSize, size - sramSize);
+        LOGI("Loaded %zu bytes of RTC data", size - sramSize);
+    }
 
     return true;
 }
@@ -174,11 +187,20 @@ JNIEXPORT jboolean JNICALL LibretroDroid::unserializeSRAM(int8_t* data, size_t s
 std::pair<int8_t*, size_t> LibretroDroid::serializeSRAM() {
     std::lock_guard<std::mutex> lock(coreLock);
 
-    size_t size = core->retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
-    auto* data = new int8_t[size];
-    memcpy(data, (int8_t*) core->retro_get_memory_data(RETRO_MEMORY_SAVE_RAM), size);
+    size_t sramSize = core->retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    void *sramState = core->retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
+    if (sramState == nullptr) sramSize = 0;
 
-    return std::pair(data, size);
+    // NewGBA: append the real-time clock (if the cartridge has one) after the SRAM.
+    size_t rtcSize = core->retro_get_memory_size(RETRO_MEMORY_RTC);
+    void *rtcState = rtcSize > 0 ? core->retro_get_memory_data(RETRO_MEMORY_RTC) : nullptr;
+    if (rtcState == nullptr) rtcSize = 0;
+
+    auto* data = new int8_t[sramSize + rtcSize];
+    if (sramSize > 0) memcpy(data, sramState, sramSize);
+    if (rtcSize > 0) memcpy(data + sramSize, rtcState, rtcSize);
+
+    return std::pair(data, sramSize + rtcSize);
 }
 
 void LibretroDroid::onSurfaceChanged(unsigned int width, unsigned int height) {
