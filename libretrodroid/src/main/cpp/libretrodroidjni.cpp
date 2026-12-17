@@ -575,6 +575,13 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setRewindi
     LibretroDroid::getInstance().setRewinding(enabled);
 }
 
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_redraw(
+    JNIEnv* env,
+    jclass obj
+) {
+    LibretroDroid::getInstance().redraw();
+}
+
 JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setAudioEnabled(
     JNIEnv* env,
     jclass obj,

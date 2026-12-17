@@ -68,6 +68,8 @@ public:
     void deinitialize();
 
     void updateVariable(const std::string &key, const std::string &value);
+    /** NewGBA: makes the core read its options again at the next frame. */
+    void markVariablesDirty() { dirtyVariables = true; }
 
     void setLanguage(const std::string &androidLanguage);
 

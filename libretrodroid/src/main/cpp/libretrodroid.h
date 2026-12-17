@@ -133,6 +133,8 @@ public:
     void setRewindCapacity(size_t bytes);
     /** NewGBA: while true, the game plays its history backwards, muted. */
     void setRewinding(bool enabled);
+    /** NewGBA: draws the current frame again with the current options, without advancing the game. */
+    void redraw();
 
     void setAudioEnabled(bool enabled);
 
@@ -173,6 +175,7 @@ private:
     size_t rewindStoredSize = 0;
     unsigned int framesSinceCapture = 0;
     bool rewinding = false;
+    bool redrawing = false;
 
     /** Throws when no game is loaded. */
     void requireCore() const;

@@ -151,6 +151,7 @@ bool LibretroDroid::unserializeState(int8_t *data, size_t size) {
     std::lock_guard<std::mutex> lock(coreLock);
     requireCore();
 
+    Environment::getInstance().markVariablesDirty();
     return core->retro_unserialize(data, size);
 }
 
@@ -575,8 +576,35 @@ void LibretroDroid::setRewindCapacity(size_t bytes) {
 void LibretroDroid::setRewinding(bool enabled) {
     std::lock_guard<std::mutex> lock(coreLock);
 
+    // Restored states carry the colours they were captured with.
+    if (rewinding && !enabled) Environment::getInstance().markVariablesDirty();
     rewinding = enabled;
     framesSinceCapture = 0;
+}
+
+void LibretroDroid::redraw() {
+    std::lock_guard<std::mutex> lock(coreLock);
+    if (core == nullptr || video == nullptr) return;
+
+    std::vector<int8_t> state(core->retro_serialize_size());
+    if (!state.empty() && core->retro_serialize(state.data(), state.size())) {
+        // States do not restore the SRAM: keep it aside, in case the game was writing to it.
+        size_t sramSize = core->retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+        auto* sram = (int8_t*) core->retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
+        std::vector<int8_t> savedSram;
+        if (sram != nullptr) savedSram.assign(sram, sram + sramSize);
+
+        redrawing = true;
+        core->retro_run();
+        redrawing = false;
+
+        core->retro_unserialize(state.data(), state.size());
+        if (sram != nullptr) memcpy(sram, savedSram.data(), savedSram.size());
+        // The state also brought back the colours it was captured with.
+        Environment::getInstance().markVariablesDirty();
+    }
+
+    if (!video->rendersInVideoCallback()) video->renderFrame();
 }
 
 void LibretroDroid::captureRewindState() {
@@ -628,7 +656,7 @@ void LibretroDroid::handleVideoRefresh(
 }
 
 size_t LibretroDroid::handleAudioCallback(const int16_t *data, size_t frames) {
-    if (audio && audioEnabled && !rewinding) {
+    if (audio && audioEnabled && !rewinding && !redrawing) {
         audio->write(data, frames);
     }
     return frames;

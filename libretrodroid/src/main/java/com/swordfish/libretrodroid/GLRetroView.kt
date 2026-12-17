@@ -59,6 +59,7 @@ class GLRetroView(
      * reste affichée. Indépendante du cycle de vie : une reprise de l'activité ne relance pas un jeu en pause.
      * À modifier depuis le thread UI.
      */
+    @Volatile
     var paused: Boolean = false
         set(value) {
             if (field == value) return
@@ -68,6 +69,10 @@ class GLRetroView(
                 if (value) pauseEmulation() else resumeEmulation()
             }
         }
+
+    /** Vrai dès qu'une image du jeu a été calculée : avant, il n'y a rien à redessiner. */
+    @Volatile
+    private var hasStepped = false
 
     /** Vrai entre ON_RESUME et ON_PAUSE. */
     private var lifecycleResumed = false
@@ -90,6 +95,8 @@ class GLRetroView(
         // Applied between two frames: the renderer never sees a half-written configuration.
         val shader = buildShader(value)
         queueEvent { LibretroDroid.setShaderConfig(shader) }
+        // En pause, rien ne se dessine tout seul : on redemande l'image avec le nouveau réglage.
+        requestRender()
     }
 
     var viewport: RectF by Delegates.observable(RectF(0f, 0f, 1f, 1f)) { _, _, value ->
@@ -259,8 +266,9 @@ class GLRetroView(
     }
 
     /** Same as [updateVariables], applied between two frames: the core never reads a half-written value. */
-    fun queueVariables(vararg variables: Variable) = queueEvent {
-        variables.forEach { LibretroDroid.updateVariable(it) }
+    fun queueVariables(vararg variables: Variable) {
+        queueEvent { variables.forEach { LibretroDroid.updateVariable(it) } }
+        requestRender()
     }
 
     fun updateVariables(vararg variables: Variable) {
@@ -364,11 +372,15 @@ class GLRetroView(
         override fun onDrawFrame(gl: GL10) = catchExceptions {
             if (isEmulationReady) {
                 LibretroDroid.step(this@GLRetroView)
+                hasStepped = true
                 lifecycle?.coroutineScope?.launch {
                     retroGLEventsSubject.emit(GLRetroEvents.FrameRendered)
                 }
+            } else if (paused && hasStepped) {
+                // Réglage changé ou surface redimensionnée pendant la pause : même image, redessinée.
+                LibretroDroid.redraw()
             } else {
-                // Rendu forcé pendant une pause (surface recréée) : fond noir plutôt qu'un tampon indéfini.
+                // Rendu forcé avant la reprise : fond noir plutôt qu'un tampon indéfini.
                 GLES20.glClearColor(0f, 0f, 0f, 1f)
                 GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             }
