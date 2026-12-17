@@ -36,6 +36,7 @@
 #include "renderers/renderer.h"
 #include "fpssync.h"
 #include "input.h"
+#include "rewindbuffer.h"
 #include "rumble.h"
 #include "shadermanager.h"
 #include "utils/javautils.h"
@@ -128,6 +129,11 @@ public:
 
     void setFrameSpeed(unsigned int speed);
 
+    /** NewGBA: history size in bytes, 0 to disable rewinding. */
+    void setRewindCapacity(size_t bytes);
+    /** NewGBA: while true, the game plays its history backwards, muted. */
+    void setRewinding(bool enabled);
+
     void setAudioEnabled(bool enabled);
 
     void setShaderConfig(ShaderManager::Config shaderConfig);
@@ -160,6 +166,16 @@ private:
     bool audioEnabled = true;
     bool preferLowLatencyAudio = false;
     bool rumbleEnabled = false;
+
+    RewindBuffer rewindBuffer;
+    std::vector<uint64_t> rewindScratch;
+    size_t rewindStateSize = 0;
+    size_t rewindStoredSize = 0;
+    unsigned int framesSinceCapture = 0;
+    bool rewinding = false;
+
+    void captureRewindState();
+    void stepRewind();
 
     ShaderManager::Config fragmentShaderConfig = ShaderManager::Config {
         ShaderManager::Type::SHADER_DEFAULT, { }

@@ -47,6 +47,9 @@
 
 namespace libretrodroid {
 
+// NewGBA: frames between two rewind states. One state is shown per frame, so rewinding runs at double speed.
+static const unsigned int REWIND_CAPTURE_INTERVAL = 2;
+
 uintptr_t LibretroDroid::callback_get_current_framebuffer() {
     return LibretroDroid::getInstance().handleGetCurrentFrameBuffer();
 }
@@ -441,6 +444,9 @@ void LibretroDroid::destroy() {
     video = nullptr;
     core = nullptr;
     rumble = nullptr;
+    rewindBuffer.clear();
+    rewindStateSize = 0;
+    rewinding = false;
     fpsSync = nullptr;
     audio = nullptr;
 
@@ -478,8 +484,18 @@ void LibretroDroid::step() {
         frames = std::min(requestedFrames, 2u);
     }
 
-    for (size_t i = 0; i < frames * frameSpeed; i++)
-        core->retro_run();
+    if (rewinding && rewindBuffer.hasState()) {
+        if (frames > 0) stepRewind();
+    } else {
+        for (size_t i = 0; i < frames * frameSpeed; i++)
+            core->retro_run();
+
+        framesSinceCapture += frames;
+        if (rewindBuffer.isEnabled() && framesSinceCapture >= REWIND_CAPTURE_INTERVAL) {
+            framesSinceCapture = 0;
+            captureRewindState();
+        }
+    }
 
     if (video && !video->rendersInVideoCallback()) {
         video->renderFrame();
@@ -534,6 +550,41 @@ void LibretroDroid::setFrameSpeed(unsigned int speed) {
     updateAudioSampleRateMultiplier();
 }
 
+void LibretroDroid::setRewindCapacity(size_t bytes) {
+    std::lock_guard<std::mutex> lock(coreLock);
+
+    rewindBuffer.setCapacity(bytes);
+}
+
+void LibretroDroid::setRewinding(bool enabled) {
+    std::lock_guard<std::mutex> lock(coreLock);
+
+    rewinding = enabled;
+    framesSinceCapture = 0;
+}
+
+void LibretroDroid::captureRewindState() {
+    // The size is cached: asking for it makes the core build a whole state.
+    if (rewindStateSize == 0) rewindStateSize = core->retro_serialize_size();
+    if (rewindStateSize == 0) return;
+
+    rewindScratch.assign((rewindStateSize + sizeof(uint64_t) - 1) / sizeof(uint64_t), 0);
+    if (!core->retro_serialize(rewindScratch.data(), rewindStateSize)) {
+        // The state grew (e.g. the save type has just been detected): measure it again next time.
+        rewindStateSize = 0;
+        return;
+    }
+    rewindStoredSize = rewindStateSize;
+    rewindBuffer.push(rewindScratch);
+}
+
+void LibretroDroid::stepRewind() {
+    core->retro_unserialize(rewindBuffer.state().data(), rewindStoredSize);
+    // One frame is emulated only to draw the restored state; its sound is dropped (see handleAudioCallback).
+    core->retro_run();
+    rewindBuffer.stepBack();
+}
+
 void LibretroDroid::setAudioEnabled(bool enabled) {
     audioEnabled = enabled;
 }
@@ -561,7 +612,7 @@ void LibretroDroid::handleVideoRefresh(
 }
 
 size_t LibretroDroid::handleAudioCallback(const int16_t *data, size_t frames) {
-    if (audio && audioEnabled) {
+    if (audio && audioEnabled && !rewinding) {
         audio->write(data, frames);
     }
     return frames;

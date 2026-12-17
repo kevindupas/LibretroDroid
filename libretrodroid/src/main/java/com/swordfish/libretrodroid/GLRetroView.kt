@@ -76,6 +76,16 @@ class GLRetroView(
         LibretroDroid.setFrameSpeed(value)
     }
 
+    /** Memory budget of the rewind history, in bytes; 0 disables it. */
+    var rewindCapacity: Int by Delegates.observable(0) { _, _, value ->
+        queueEvent { LibretroDroid.setRewindCapacity(value) }
+    }
+
+    /** While true, the game plays its recent history backwards, muted. */
+    var rewinding: Boolean by Delegates.observable(false) { _, _, value ->
+        queueEvent { LibretroDroid.setRewinding(value) }
+    }
+
     var shader: ShaderConfig by Delegates.observable(data.shader) { _, _, value ->
         LibretroDroid.setShaderConfig(buildShader(value))
     }
@@ -238,6 +248,17 @@ class GLRetroView(
 
     fun getVariables(): Array<Variable> {
         return LibretroDroid.getVariables()
+    }
+
+    /** Replaces all active cheats with [codes]. */
+    fun replaceCheats(codes: List<String>) = queueEvent {
+        LibretroDroid.resetCheat()
+        codes.forEachIndexed { index, code -> LibretroDroid.setCheat(index, true, code) }
+    }
+
+    /** Same as [updateVariables], applied between two frames: the core never reads a half-written value. */
+    fun queueVariables(vararg variables: Variable) = queueEvent {
+        variables.forEach { LibretroDroid.updateVariable(it) }
     }
 
     fun updateVariables(vararg variables: Variable) {
