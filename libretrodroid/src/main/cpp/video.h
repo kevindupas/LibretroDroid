@@ -22,6 +22,7 @@
 #include <optional>
 #include <array>
 
+#include <memory>
 #include "renderers/renderer.h"
 #include "shadermanager.h"
 #include "utils/rect.h"
@@ -111,7 +112,7 @@ private:
     ImmersiveMode immersiveMode;
     VideoLayout videoLayout;
 
-    Renderer* renderer;
+    std::unique_ptr<Renderer> renderer;
 };
 
 }

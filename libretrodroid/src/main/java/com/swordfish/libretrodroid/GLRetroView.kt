@@ -73,7 +73,7 @@ class GLRetroView(
     private var lifecycleResumed = false
 
     var frameSpeed: Int by Delegates.observable(1) { _, _, value ->
-        LibretroDroid.setFrameSpeed(value)
+        queueEvent { LibretroDroid.setFrameSpeed(value) }
     }
 
     /** Memory budget of the rewind history, in bytes; 0 disables it. */
@@ -87,7 +87,9 @@ class GLRetroView(
     }
 
     var shader: ShaderConfig by Delegates.observable(data.shader) { _, _, value ->
-        LibretroDroid.setShaderConfig(buildShader(value))
+        // Applied between two frames: the renderer never sees a half-written configuration.
+        val shader = buildShader(value)
+        queueEvent { LibretroDroid.setShaderConfig(shader) }
     }
 
     var viewport: RectF by Delegates.observable(RectF(0f, 0f, 1f, 1f)) { _, _, value ->
@@ -97,7 +99,7 @@ class GLRetroView(
     }
 
     var viewportAlignment: ViewportAlignment by Delegates.observable(ViewportAlignment.CENTER) { _, _, value ->
-        LibretroDroid.setViewportAlignment(value.value)
+        queueEvent { LibretroDroid.setViewportAlignment(value.value) }
     }
 
     private val openGLESVersion: Int
@@ -457,14 +459,15 @@ class GLRetroView(
         }
 
         val latch = CountDownLatch(1)
-        var result: T? = null
+        var result: Result<T>? = null
         queueEvent {
-            result = block()
+            // An error belongs to the caller: thrown here, it would kill the GL thread and leave the caller waiting.
+            result = runCatching(block)
             latch.countDown()
         }
 
         latch.awaitUninterruptibly()
-        return result!!
+        return result!!.getOrThrow()
     }
 
     private fun buildShader(config: ShaderConfig): GLRetroShader {

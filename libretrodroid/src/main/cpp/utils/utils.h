@@ -18,19 +18,18 @@
 #ifndef LIBRETRODROID_UTILS_H
 #define LIBRETRODROID_UTILS_H
 
+#include <cstdio>
+#include <string>
+#include <vector>
+
 namespace libretrodroid {
 
 class Utils {
 public:
-    struct ReadResult {
-        size_t size;
-        char* data;
-    };
-
-    static ReadResult readFileAsBytes(const std::string &filePath);
-    static ReadResult readFileAsBytes(const int fileDescriptor);
-
-    static const char* cloneToCString(const std::string &input);
+    /** Throws if the file cannot be read entirely. */
+    static std::vector<char> readFileAsBytes(const std::string &filePath);
+    /** Takes ownership of the descriptor. */
+    static std::vector<char> readFileAsBytes(int fileDescriptor);
 
     static size_t getFileSize(FILE* file);
 };

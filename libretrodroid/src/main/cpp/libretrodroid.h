@@ -68,10 +68,10 @@ public:
     void setCheat(unsigned index, bool enabled, const std::string& code);
     void resetCheat();
 
-    std::pair<int8_t*, size_t> serializeState();
+    std::vector<int8_t> serializeState();
     bool unserializeState(int8_t *data, size_t size);
 
-    std::pair<int8_t *, size_t> serializeSRAM();
+    std::vector<int8_t> serializeSRAM();
     jboolean unserializeSRAM(int8_t *data, size_t size);
 
     void onSurfaceCreated();
@@ -173,6 +173,9 @@ private:
     size_t rewindStoredSize = 0;
     unsigned int framesSinceCapture = 0;
     bool rewinding = false;
+
+    /** Throws when no game is loaded. */
+    void requireCore() const;
 
     void captureRewindState();
     void stepRewind();

@@ -149,12 +149,14 @@ void LibretroDroid::setControllerType(unsigned int port, unsigned int type) {
 
 bool LibretroDroid::unserializeState(int8_t *data, size_t size) {
     std::lock_guard<std::mutex> lock(coreLock);
+    requireCore();
 
     return core->retro_unserialize(data, size);
 }
 
 JNIEXPORT jboolean JNICALL LibretroDroid::unserializeSRAM(int8_t* data, size_t size) {
     std::lock_guard<std::mutex> lock(coreLock);
+    requireCore();
 
     size_t sramSize = core->retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
     void *sramState = core->retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
@@ -187,8 +189,9 @@ JNIEXPORT jboolean JNICALL LibretroDroid::unserializeSRAM(int8_t* data, size_t s
     return true;
 }
 
-std::pair<int8_t*, size_t> LibretroDroid::serializeSRAM() {
+std::vector<int8_t> LibretroDroid::serializeSRAM() {
     std::lock_guard<std::mutex> lock(coreLock);
+    requireCore();
 
     size_t sramSize = core->retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
     void *sramState = core->retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
@@ -199,11 +202,10 @@ std::pair<int8_t*, size_t> LibretroDroid::serializeSRAM() {
     void *rtcState = rtcSize > 0 ? core->retro_get_memory_data(RETRO_MEMORY_RTC) : nullptr;
     if (rtcState == nullptr) rtcSize = 0;
 
-    auto* data = new int8_t[sramSize + rtcSize];
-    if (sramSize > 0) memcpy(data, sramState, sramSize);
-    if (rtcSize > 0) memcpy(data + sramSize, rtcState, rtcSize);
-
-    return std::pair(data, sramSize + rtcSize);
+    std::vector<int8_t> data(sramSize + rtcSize);
+    if (sramSize > 0) memcpy(data.data(), sramState, sramSize);
+    if (rtcSize > 0) memcpy(data.data() + sramSize, rtcState, rtcSize);
+    return data;
 }
 
 void LibretroDroid::onSurfaceChanged(unsigned int width, unsigned int height) {
@@ -255,6 +257,7 @@ void LibretroDroid::onMotionEvent(
     float yAxis
 ) {
     LOGD("Received motion event: %d %.2f, %.2f", source, xAxis, yAxis);
+    std::lock_guard<std::mutex> lock(coreLock);
     if (input) {
         input->onMotionEvent(port, source, xAxis, yAxis);
     }
@@ -262,6 +265,7 @@ void LibretroDroid::onMotionEvent(
 
 void LibretroDroid::onTouchEvent(float xAxis, float yAxis) {
     LOGD("Received touch event: %.2f, %.2f", xAxis, yAxis);
+    std::lock_guard<std::mutex> lock(coreLock);
     if (input && video) {
         auto [x, y] = video->getLayout().getRelativePosition(xAxis, yAxis);
         input->onMotionEvent(0, Input::MOTION_SOURCE_POINTER, x, y);
@@ -270,6 +274,7 @@ void LibretroDroid::onTouchEvent(float xAxis, float yAxis) {
 
 void LibretroDroid::onKeyEvent(unsigned int port, int action, int keyCode) {
     LOGD("Received key event with action (%d) and keycode (%d)", action, keyCode);
+    std::lock_guard<std::mutex> lock(coreLock);
     if (input) {
         input->onKeyEvent(port, action, keyCode);
     }
@@ -339,17 +344,19 @@ void LibretroDroid::loadGameFromPath(const std::string& gamePath) {
     struct retro_system_info system_info {};
     core->retro_get_system_info(&system_info);
 
+    // The core copies what it needs: this buffer only has to outlive retro_load_game().
+    std::vector<char> gameData;
     struct retro_game_info game_info {};
-    game_info.path = Utils::cloneToCString(gamePath);
+    game_info.path = gamePath.c_str();
     game_info.meta = nullptr;
 
     if (system_info.need_fullpath) {
         game_info.data = nullptr;
         game_info.size = 0;
     } else {
-        struct Utils::ReadResult file = Utils::readFileAsBytes(gamePath);
-        game_info.data = file.data;
-        game_info.size = file.size;
+        gameData = Utils::readFileAsBytes(gamePath);
+        game_info.data = gameData.data();
+        game_info.size = gameData.size();
     }
 
     bool result = core->retro_load_game(&game_info);
@@ -403,8 +410,9 @@ void LibretroDroid::loadGameFromVirtualFiles(std::vector<VFSFile> virtualFiles) 
 
     bool loadUsingVFS = system_info.need_fullpath || virtualFiles.size() > 1;
 
+    std::vector<char> gameData;
     struct retro_game_info game_info {};
-    game_info.path = Utils::cloneToCString(firstFilePath);
+    game_info.path = firstFilePath.c_str();
     game_info.meta = nullptr;
 
     if (loadUsingVFS) {
@@ -415,9 +423,9 @@ void LibretroDroid::loadGameFromVirtualFiles(std::vector<VFSFile> virtualFiles) 
         game_info.data = nullptr;
         game_info.size = 0;
     } else {
-        struct Utils::ReadResult file = Utils::readFileAsBytes(firstFileFD);
-        game_info.data = file.data;
-        game_info.size = file.size;
+        gameData = Utils::readFileAsBytes(firstFileFD);
+        game_info.data = gameData.data();
+        game_info.size = gameData.size();
     }
 
     bool result = core->retro_load_game(&game_info);
@@ -457,6 +465,9 @@ void LibretroDroid::destroy() {
 void LibretroDroid::resume() {
     LOGD("Performing libretrodroid resume");
 
+    // Called from the UI thread while the emulation thread may still be finishing a frame.
+    std::lock_guard<std::mutex> lock(coreLock);
+
     input = std::make_unique<Input>();
 
     fpsSync->reset();
@@ -466,6 +477,9 @@ void LibretroDroid::resume() {
 
 void LibretroDroid::pause() {
     LOGD("Performing libretrodroid pause");
+
+    // The frame being emulated reads the input: wait for it before releasing it.
+    std::lock_guard<std::mutex> lock(coreLock);
     audio->stop();
 
     input = nullptr;
@@ -473,6 +487,8 @@ void LibretroDroid::pause() {
 
 void LibretroDroid::step() {
     std::lock_guard<std::mutex> lock(coreLock);
+    // A request queued just before the game was closed may still arrive.
+    if (core == nullptr) return;
 
     LOGD("Stepping into retro_run()");
 
@@ -639,31 +655,42 @@ uintptr_t LibretroDroid::handleGetCurrentFrameBuffer() {
 
 void LibretroDroid::reset() {
     std::lock_guard<std::mutex> lock(coreLock);
+    // A request queued just before the game was closed may still arrive.
+    if (core == nullptr) return;
 
     core->retro_reset();
 }
 
-std::pair<int8_t*, size_t> LibretroDroid::serializeState() {
+void LibretroDroid::requireCore() const {
+    if (core == nullptr) throw std::runtime_error("No game is running");
+}
+
+std::vector<int8_t> LibretroDroid::serializeState() {
     std::lock_guard<std::mutex> lock(coreLock);
+    requireCore();
 
-    size_t size = core->retro_serialize_size();
-    auto data = new int8_t[size];
-
-    core->retro_serialize(data, size);
-
-    return std::pair(data, size);
+    std::vector<int8_t> data(core->retro_serialize_size());
+    // A failed state would otherwise be stored as if it were valid.
+    if (data.empty() || !core->retro_serialize(data.data(), data.size())) {
+        throw std::runtime_error("The core could not serialize its state");
+    }
+    return data;
 }
 
 void LibretroDroid::resetCheat() {
     std::lock_guard<std::mutex> lock(coreLock);
+    // A request queued just before the game was closed may still arrive.
+    if (core == nullptr) return;
 
     core->retro_cheat_reset();
 }
 
 void LibretroDroid::setCheat(unsigned index, bool enabled, const std::string& code) {
     std::lock_guard<std::mutex> lock(coreLock);
+    // A request queued just before the game was closed may still arrive.
+    if (core == nullptr) return;
 
-    core->retro_cheat_set(index, enabled, Utils::cloneToCString(code));
+    core->retro_cheat_set(index, enabled, code.c_str());
 }
 
 bool LibretroDroid::requiresVideoRefresh() const {

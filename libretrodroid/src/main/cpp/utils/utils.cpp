@@ -17,6 +17,7 @@
 
 #include <iostream>
 #include <fstream>
+#include <stdexcept>
 #include <unistd.h>
 
 #include "utils.h"
@@ -24,26 +25,30 @@
 
 namespace libretrodroid {
 
-Utils::ReadResult Utils::readFileAsBytes(const std::string &filePath) {
-    std::ifstream fileStream(filePath);
-    fileStream.seekg(0, std::ios::end);
-    size_t size = fileStream.tellg();
-    char* bytes = new char[size];
-    fileStream.seekg(0, std::ios::beg);
-    fileStream.read(bytes, size);
-    fileStream.close();
+std::vector<char> Utils::readFileAsBytes(const std::string &filePath) {
+    std::ifstream fileStream(filePath, std::ios::binary | std::ios::ate);
+    std::streamoff size = fileStream ? (std::streamoff) fileStream.tellg() : -1;
+    if (size < 0) throw std::runtime_error("Cannot open file");
 
-    return ReadResult { size, bytes };
+    std::vector<char> bytes(size);
+    fileStream.seekg(0, std::ios::beg);
+    if (!fileStream.read(bytes.data(), size)) throw std::runtime_error("Cannot read file");
+    return bytes;
 }
 
-Utils::ReadResult Utils::readFileAsBytes(const int fileDescriptor) {
+std::vector<char> Utils::readFileAsBytes(const int fileDescriptor) {
     FILE* file = fdopen(fileDescriptor, "r");
-    size_t size = getFileSize(file);
+    if (file == nullptr) {
+        close(fileDescriptor);
+        throw std::runtime_error("Cannot open file descriptor");
+    }
 
-    char* bytes = new char[size];
-    fread(bytes, sizeof(char), size, file);
-    close(fileDescriptor);
-    return ReadResult { size, bytes };
+    std::vector<char> bytes(getFileSize(file));
+    size_t read = fread(bytes.data(), sizeof(char), bytes.size(), file);
+    // Closes the descriptor too.
+    fclose(file);
+    if (read != bytes.size()) throw std::runtime_error("Cannot read file descriptor");
+    return bytes;
 }
 
 size_t Utils::getFileSize(FILE* file) {
@@ -52,12 +57,6 @@ size_t Utils::getFileSize(FILE* file) {
     size_t size = ftell(file);
     fseek(file, 0, SEEK_SET);
     return size;
-}
-
-const char* Utils::cloneToCString(const std::string &input) {
-    char* result = new char[input.length() + 1];
-    std::strcpy(result, input.c_str());
-    return result;
 }
 
 } //namespace libretrodroid

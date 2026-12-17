@@ -175,12 +175,10 @@ JNIEXPORT jboolean JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_unseri
     jbyteArray state
 ) {
     try {
-        jboolean isCopy = JNI_FALSE;
-        jbyte* data = env->GetByteArrayElements(state, &isCopy);
-        jsize size = env->GetArrayLength(state);
+        std::vector<int8_t> data(env->GetArrayLength(state));
+        env->GetByteArrayRegion(state, 0, data.size(), data.data());
 
-        bool result = LibretroDroid::getInstance().unserializeState(data, size);
-        env->ReleaseByteArrayElements(state, data, JNI_ABORT);
+        bool result = LibretroDroid::getInstance().unserializeState(data.data(), data.size());
 
         return result ? JNI_TRUE : JNI_FALSE;
 
@@ -196,10 +194,10 @@ JNIEXPORT jbyteArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_seri
     jclass obj
 ) {
     try {
-        auto [data, size] = LibretroDroid::getInstance().serializeState();
+        auto data = LibretroDroid::getInstance().serializeState();
 
-        jbyteArray result = env->NewByteArray(size);
-        env->SetByteArrayRegion(result, 0, size, data);
+        jbyteArray result = env->NewByteArray(data.size());
+        if (result != nullptr) env->SetByteArrayRegion(result, 0, data.size(), data.data());
 
         return result;
 
@@ -245,13 +243,10 @@ JNIEXPORT jboolean JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_unseri
     jbyteArray sram
 ) {
     try {
-        jboolean isCopy = JNI_FALSE;
-        jbyte* data = env->GetByteArrayElements(sram, &isCopy);
-        jsize size = env->GetArrayLength(sram);
+        std::vector<int8_t> data(env->GetArrayLength(sram));
+        env->GetByteArrayRegion(sram, 0, data.size(), data.data());
 
-        LibretroDroid::getInstance().unserializeSRAM(data, size);
-
-        env->ReleaseByteArrayElements(sram, data, JNI_ABORT);
+        return LibretroDroid::getInstance().unserializeSRAM(data.data(), data.size());
 
     } catch (std::exception &exception) {
         LOGE("Error in unserializeSRAM: %s", exception.what());
@@ -267,10 +262,10 @@ JNIEXPORT jbyteArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_seri
     jclass obj
 ) {
     try {
-        auto [data, size] = LibretroDroid::getInstance().serializeSRAM();
+        auto data = LibretroDroid::getInstance().serializeSRAM();
 
-        jbyteArray result = env->NewByteArray(size);
-        env->SetByteArrayRegion(result, 0, size, (jbyte *) data);
+        jbyteArray result = env->NewByteArray(data.size());
+        if (result != nullptr) env->SetByteArrayRegion(result, 0, data.size(), data.data());
 
         return result;
 
@@ -438,14 +433,14 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_loadGameFr
 ) {
     try {
         size_t size = env->GetArrayLength(gameFileBytes);
-        auto* data = new int8_t[size];
+        std::vector<int8_t> data(size);
         env->GetByteArrayRegion(
             gameFileBytes,
             0,
             size,
-            reinterpret_cast<int8_t*>(data)
+            data.data()
         );
-        LibretroDroid::getInstance().loadGameFromBytes(data, size);
+        LibretroDroid::getInstance().loadGameFromBytes(data.data(), size);
     } catch (std::exception &exception) {
         LOGE("Error in loadGameFromBytes: %s", exception.what());
         JavaUtils::throwRetroException(env, ERROR_LOAD_GAME);

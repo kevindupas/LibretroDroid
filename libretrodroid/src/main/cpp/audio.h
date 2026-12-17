@@ -23,6 +23,8 @@
 #include <oboe/Oboe.h>
 #include <oboe/FifoBuffer.h>
 
+#include <mutex>
+#include <vector>
 #include "resamplers/linearresampler.h"
 
 namespace libretrodroid {
@@ -72,7 +74,11 @@ private:
 
     LinearResampler resampler;
     std::unique_ptr<oboe::FifoBuffer> fifoBuffer = nullptr;
-    std::unique_ptr<int16_t[]> temporaryAudioBuffer = nullptr;
+    std::vector<int16_t> temporaryAudioBuffer;
+
+    // NewGBA: the stream is rebuilt on an Oboe thread when the output device changes (headphones,
+    // Bluetooth) while the emulation thread keeps writing to the buffer.
+    std::mutex bufferLock;
 
     oboe::ManagedStream stream = nullptr;
     std::unique_ptr<oboe::LatencyTuner> latencyTuner = nullptr;

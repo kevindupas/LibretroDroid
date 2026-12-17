@@ -18,6 +18,7 @@
 #include "log.h"
 
 #include "audio.h"
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -50,11 +51,12 @@ bool Audio::initializeStream() {
         builder.setFramesPerCallback(audioBufferSize / 10);
     }
 
+    std::lock_guard<std::mutex> lock(bufferLock);
     oboe::Result result = builder.openManagedStream(stream);
     if (result == oboe::Result::OK) {
         baseConversionFactor = (double) inputSampleRate / stream->getSampleRate();
         fifoBuffer = std::make_unique<oboe::FifoBuffer>(2, audioBufferSize);
-        temporaryAudioBuffer = std::unique_ptr<int16_t[]>(new int16_t[audioBufferSize]);
+        temporaryAudioBuffer.assign(audioBufferSize, 0);
         latencyTuner = std::make_unique<oboe::LatencyTuner>(*stream);
         return true;
     } else {
@@ -98,7 +100,8 @@ void Audio::stop() {
 }
 
 void Audio::write(const int16_t *data, size_t frames) {
-    fifoBuffer->write(data, frames * 2);
+    std::lock_guard<std::mutex> lock(bufferLock);
+    if (fifoBuffer != nullptr) fifoBuffer->write(data, frames * 2);
 }
 
 void Audio::setPlaybackSpeed(const double newPlaybackSpeed) {
@@ -115,10 +118,18 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
     int32_t currentFramesToSubmit = std::round(framesToSubmit);
     framesToSubmit -= currentFramesToSubmit;
 
-    fifoBuffer->readNow(temporaryAudioBuffer.get(), currentFramesToSubmit * 2);
-
     auto outputArray = reinterpret_cast<int16_t *>(audioData);
-    resampler.resample(temporaryAudioBuffer.get(), currentFramesToSubmit, outputArray, numFrames);
+
+    // NewGBA: with a large callback (Bluetooth) and fast forward, more frames can be needed than the
+    // buffer holds. The FIFO is no larger, so reading less loses nothing.
+    currentFramesToSubmit = std::min(currentFramesToSubmit, (int32_t) (temporaryAudioBuffer.size() / 2));
+    if (currentFramesToSubmit <= 0) {
+        std::fill(outputArray, outputArray + numFrames * 2, 0);
+        return oboe::DataCallbackResult::Continue;
+    }
+
+    fifoBuffer->readNow(temporaryAudioBuffer.data(), currentFramesToSubmit * 2);
+    resampler.resample(temporaryAudioBuffer.data(), currentFramesToSubmit, outputArray, numFrames);
 
     latencyTuner->tune();
 
