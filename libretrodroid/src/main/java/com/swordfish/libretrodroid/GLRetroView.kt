@@ -100,9 +100,8 @@ class GLRetroView(
     }
 
     var viewport: RectF by Delegates.observable(RectF(0f, 0f, 1f, 1f)) { _, _, value ->
-        runOnEmulationThread(true) {
-            LibretroDroid.setViewport(value.left, value.top, value.width(), value.height())
-        }
+        queueEvent { LibretroDroid.setViewport(value.left, value.top, value.width(), value.height()) }
+        requestRender()
     }
 
     var viewportAlignment: ViewportAlignment by Delegates.observable(ViewportAlignment.CENTER) { _, _, value ->
@@ -257,6 +256,12 @@ class GLRetroView(
 
     fun getVariables(): Array<Variable> {
         return LibretroDroid.getVariables()
+    }
+
+    /** Fills the view around [viewport] with the blurred colours of the game; [cornerRadius] in pixels. */
+    fun setAmbient(enabled: Boolean, cornerRadius: Float = 0f) {
+        queueEvent { LibretroDroid.setAmbient(enabled, cornerRadius) }
+        requestRender()
     }
 
     /** Replaces all active cheats with [codes]. */

@@ -74,6 +74,8 @@ public:
     void updateViewportAlignment(unsigned int viewportAlignment);
     void updateRendererSize(unsigned width, unsigned height);
     void updateRotation(float rotation);
+    /** NewGBA: blurred background around the game; a positive radius rounds the corners of the game. */
+    void updateAmbient(bool enabled, float cornerRadius);
     void updateShaderType(ShaderManager::Config shaderConfig);
 
     void renderFrame();
@@ -109,6 +111,7 @@ private:
     std::vector<ShaderChainEntry> shadersChain;
 
     bool immersiveModeEnabled = false;
+    float ambientCornerRadius = 0.0F;
     ImmersiveMode immersiveMode;
     VideoLayout videoLayout;
 

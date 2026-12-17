@@ -135,6 +135,8 @@ public:
     void setRewinding(bool enabled);
     /** NewGBA: draws the current frame again with the current options, without advancing the game. */
     void redraw();
+    /** NewGBA: blurred background around the game (OpenGL ES 3 only), radius of its corners in pixels. */
+    void setAmbient(bool enabled, float cornerRadius);
 
     void setAudioEnabled(bool enabled);
 
@@ -193,6 +195,7 @@ private:
     int openglESVersion = 2;
     bool skipDuplicateFrames = false;
     bool immersiveModeEnabled = false;
+    float ambientCornerRadius = 0.0F;
     ImmersiveMode::Config immersiveModeConfig {};
 
     float defaultAspectRatio = 1.0;

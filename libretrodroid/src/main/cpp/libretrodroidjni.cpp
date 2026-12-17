@@ -582,6 +582,15 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_redraw(
     LibretroDroid::getInstance().redraw();
 }
 
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setAmbient(
+    JNIEnv* env,
+    jclass obj,
+    jboolean enabled,
+    jfloat cornerRadius
+) {
+    LibretroDroid::getInstance().setAmbient(enabled, cornerRadius);
+}
+
 JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setAudioEnabled(
     JNIEnv* env,
     jclass obj,

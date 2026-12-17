@@ -245,6 +245,7 @@ void LibretroDroid::onSurfaceCreated() {
     );
 
     video = std::unique_ptr<Video>(newVideo);
+    video->updateAmbient(immersiveModeEnabled, ambientCornerRadius);
 
     if (Environment::getInstance().getHwContextReset() != nullptr) {
         Environment::getInstance().getHwContextReset()();
@@ -580,6 +581,14 @@ void LibretroDroid::setRewinding(bool enabled) {
     if (rewinding && !enabled) Environment::getInstance().markVariablesDirty();
     rewinding = enabled;
     framesSinceCapture = 0;
+}
+
+void LibretroDroid::setAmbient(bool enabled, float cornerRadius) {
+    std::lock_guard<std::mutex> lock(coreLock);
+
+    immersiveModeEnabled = enabled && openglESVersion >= 3;
+    ambientCornerRadius = cornerRadius;
+    if (video) video->updateAmbient(immersiveModeEnabled, ambientCornerRadius);
 }
 
 void LibretroDroid::redraw() {

@@ -72,6 +72,19 @@ public:
         uintptr_t texture
     );
 
+    /**
+     * NewGBA: paints the background again over the corners of the game, which then looks rounded.
+     * Bounds (minX, minY, maxX, maxY) and radius in pixels, origin at the bottom left.
+     */
+    void renderRoundedCorners(
+        unsigned screenWidth,
+        unsigned screenHeight,
+        std::array<float, 12> backgroundVertices,
+        std::array<float, 4> foregroundBounds,
+        std::array<float, 4> pixelBounds,
+        float cornerRadius
+    );
+
 private:
     std::string generateBlurShader();
     static std::vector<float> generateSmoothingWeights(int size, float brightness);
@@ -86,7 +99,9 @@ private:
         unsigned screenWidth,
         unsigned screenHeight,
         std::array<float, 12> backgroundVertices,
-        std::array<float, 4> foregroundBounds
+        std::array<float, 4> foregroundBounds,
+        std::array<float, 4> pixelBounds = {},
+        float cornerRadius = 0.0F
     );
 
 private:
@@ -105,6 +120,8 @@ private:
         varying mediump vec2 vTexCoord;
         uniform lowp sampler2D texture;
         uniform vec4 foregroundBounds; // (minX, minY, maxX, maxY)
+        uniform highp vec4 pixelBounds;
+        uniform highp float cornerRadius; // 0: whole background, opaque
 
         void main() {
             mediump vec2 normalizedCoords = (vTexCoord - foregroundBounds.xy) / abs(foregroundBounds.zw - foregroundBounds.xy);
@@ -115,7 +132,15 @@ private:
             adjustedCoords += (1.0 + speed) * step(vec2(0.0), normalizedCoords) * normalizedCoords;
             adjustedCoords -= (1.0 - speed) * step(vec2(1.0), normalizedCoords) * (normalizedCoords - 1.0);
 
-            gl_FragColor = texture2D(texture, adjustedCoords);
+            highp float alpha = 1.0;
+            if (cornerRadius > 0.0) {
+                // Signed distance to the rounded rectangle, scaled down to stay within range.
+                highp vec2 halfSize = (pixelBounds.zw - pixelBounds.xy) * 0.5;
+                highp vec2 p = abs(gl_FragCoord.xy - (pixelBounds.xy + pixelBounds.zw) * 0.5) - halfSize + cornerRadius;
+                highp float distance = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - cornerRadius;
+                alpha = clamp(distance + 0.5, 0.0, 1.0);
+            }
+            gl_FragColor = vec4(texture2D(texture, adjustedCoords).rgb, alpha);
         }
     )";
 
@@ -178,6 +203,8 @@ private:
     GLint displayTextureHandle = -1;
     GLint displayPositionHandle = -1;
     GLint displayForegroundBoundsHandle = -1;
+    GLint displayPixelBoundsHandle = -1;
+    GLint displayCornerRadiusHandle = -1;
     GLint displayTextureCoordinatesHandle = -1;
 
     int downscaledWidth;

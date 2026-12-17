@@ -95,6 +95,8 @@ void ImmersiveMode::initializeShaders() {
 
     displayPositionHandle = glGetAttribLocation(blurShaderProgram, "aPosition");
     displayForegroundBoundsHandle = glGetUniformLocation(displayShaderProgram, "foregroundBounds");
+    displayPixelBoundsHandle = glGetUniformLocation(displayShaderProgram, "pixelBounds");
+    displayCornerRadiusHandle = glGetUniformLocation(displayShaderProgram, "cornerRadius");
     displayTextureCoordinatesHandle = glGetAttribLocation(blurShaderProgram, "aTexCoord");
     displayTextureHandle = glGetUniformLocation(displayShaderProgram, "texture");
 }
@@ -171,7 +173,9 @@ void ImmersiveMode::renderToFinalOutput(
     unsigned screenWidth,
     unsigned screenHeight,
     std::array<float, 12> backgroundVertices,
-    std::array<float, 4> foregroundBounds
+    std::array<float, 4> foregroundBounds,
+    std::array<float, 4> pixelBounds,
+    float cornerRadius
 ) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, screenWidth, screenHeight);
@@ -190,6 +194,9 @@ void ImmersiveMode::renderToFinalOutput(
         foregroundBounds[2],
         foregroundBounds[3]
     );
+
+    glUniform4f(displayPixelBoundsHandle, pixelBounds[0], pixelBounds[1], pixelBounds[2], pixelBounds[3]);
+    glUniform1f(displayCornerRadiusHandle, cornerRadius);
 
     glUniform1i(displayTextureHandle, 0);
 
@@ -224,6 +231,20 @@ void ImmersiveMode::renderBackground(
     blendFramebufferCurrent = (blendFramebufferCurrent + 1) % blurSkipUpdate;
 
     renderToFinalOutput(screenWidth, screenHeight, backgroundVertices, foregroundBounds);
+}
+
+void ImmersiveMode::renderRoundedCorners(
+    unsigned screenWidth,
+    unsigned screenHeight,
+    std::array<float, 12> backgroundVertices,
+    std::array<float, 4> foregroundBounds,
+    std::array<float, 4> pixelBounds,
+    float cornerRadius
+) {
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    renderToFinalOutput(screenWidth, screenHeight, backgroundVertices, foregroundBounds, pixelBounds, cornerRadius);
+    glDisable(GL_BLEND);
 }
 
 std::vector<float> ImmersiveMode::generateSmoothingWeights(int size, float brightness) {

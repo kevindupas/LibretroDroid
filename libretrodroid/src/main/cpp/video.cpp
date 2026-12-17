@@ -216,6 +216,26 @@ void Video::renderFrame() {
 
         glUseProgram(0);
     }
+
+    if (immersiveModeEnabled && ambientCornerRadius > 0) {
+        auto vertices = videoLayout.getForegroundVertices();
+        auto width = (float) videoLayout.getScreenWidth();
+        auto height = (float) videoLayout.getScreenHeight();
+        std::array<float, 4> bounds { width, height, 0, 0 };
+        for (size_t i = 0; i < vertices.size(); i += 2) {
+            float x = (vertices[i] + 1.0F) * 0.5F * width;
+            float y = (vertices[i + 1] + 1.0F) * 0.5F * height;
+            bounds = { std::min(bounds[0], x), std::min(bounds[1], y), std::max(bounds[2], x), std::max(bounds[3], y) };
+        }
+        immersiveMode.renderRoundedCorners(
+            videoLayout.getScreenWidth(),
+            videoLayout.getScreenHeight(),
+            videoLayout.getBackgroundVertices(),
+            videoLayout.getRelativeForegroundBounds(),
+            bounds,
+            ambientCornerRadius
+        );
+    }
 }
 
 float Video::getScreenDensity() {
@@ -252,6 +272,11 @@ void Video::updateViewportAlignment(unsigned int viewportAlignment) {
 void Video::updateRendererSize(unsigned int width, unsigned int height) {
     LOGD("Updating renderer size: %d x %d", width, height);
     renderer->updateRenderedResolution(width, height);
+}
+
+void Video::updateAmbient(bool enabled, float cornerRadius) {
+    immersiveModeEnabled = enabled;
+    ambientCornerRadius = cornerRadius;
 }
 
 void Video::updateRotation(float rotation) {
