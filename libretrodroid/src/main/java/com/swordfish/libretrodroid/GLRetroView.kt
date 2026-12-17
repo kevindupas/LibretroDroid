@@ -21,6 +21,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.graphics.PointF
 import android.graphics.RectF
+import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.util.Log
 import android.view.InputDevice
@@ -53,6 +54,24 @@ class GLRetroView(
         LibretroDroid.setAudioEnabled(value)
     }
 
+    /**
+     * Pause applicative (menu en jeu) : l'émulation s'arrête, le son est coupé et la dernière image
+     * reste affichée. Indépendante du cycle de vie : une reprise de l'activité ne relance pas un jeu en pause.
+     * À modifier depuis le thread UI.
+     */
+    var paused: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!lifecycleResumed) return
+            catchExceptions {
+                if (value) pauseEmulation() else resumeEmulation()
+            }
+        }
+
+    /** Vrai entre ON_RESUME et ON_PAUSE. */
+    private var lifecycleResumed = false
+
     var frameSpeed: Int by Delegates.observable(1) { _, _, value ->
         LibretroDroid.setFrameSpeed(value)
     }
@@ -74,6 +93,7 @@ class GLRetroView(
     private val openGLESVersion: Int
 
     private var isGameLoaded = false
+    @Volatile
     private var isEmulationReady = false
     private var isAborted = false
 
@@ -302,16 +322,18 @@ class GLRetroView(
     private inner class RenderLifecycleObserver : LifecycleObserver {
         @OnLifecycleEvent(Lifecycle.Event.ON_RESUME)
         private fun resume() = catchExceptions {
-            LibretroDroid.resume()
+            lifecycleResumed = true
             onResume()
-            isEmulationReady = true
+            if (!paused) resumeEmulation()
         }
 
         @OnLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         private fun pause() = catchExceptions {
+            val wasRunning = isEmulationReady
+            lifecycleResumed = false
             isEmulationReady = false
             onPause()
-            LibretroDroid.pause()
+            if (wasRunning) LibretroDroid.pause()
         }
     }
 
@@ -322,6 +344,10 @@ class GLRetroView(
                 lifecycle?.coroutineScope?.launch {
                     retroGLEventsSubject.emit(GLRetroEvents.FrameRendered)
                 }
+            } else {
+                // Rendu forcé pendant une pause (surface recréée) : fond noir plutôt qu'un tampon indéfini.
+                GLES20.glClearColor(0f, 0f, 0f, 1f)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             }
         }
 
@@ -372,6 +398,19 @@ class GLRetroView(
 
     private fun loadGameFromPath(gameFilePath: String) {
         LibretroDroid.loadGameFromPath(gameFilePath)
+    }
+
+    private fun resumeEmulation() {
+        LibretroDroid.resume()
+        renderMode = RENDERMODE_CONTINUOUSLY
+        isEmulationReady = true
+    }
+
+    private fun pauseEmulation() {
+        isEmulationReady = false
+        // Plus de rendu : la surface garde la dernière image (un rendu à vide afficherait un tampon indéfini).
+        renderMode = RENDERMODE_WHEN_DIRTY
+        LibretroDroid.pause()
     }
 
     private fun catchExceptions(block: () -> Unit) {
