@@ -627,6 +627,10 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raSyncLibr
     Achievements::getInstance().syncLibrary((unsigned) consoleId, list);
 }
 
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raFetchGame(JNIEnv* env, jclass obj, jint raGameId) {
+    Achievements::getInstance().fetchGame((unsigned) raGameId);
+}
+
 JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raIdle(JNIEnv* env, jclass obj) {
     Achievements::getInstance().idle();
 }

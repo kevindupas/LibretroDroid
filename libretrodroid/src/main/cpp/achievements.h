@@ -85,6 +85,15 @@ public:
      */
     void syncLibrary(unsigned consoleId, const std::vector<std::string>& hashes);
 
+    /**
+     * Fetches the achievements of game [raGameId] and which ones the user has, without loading the game.
+     * Answers with a "gameinfo" event. Needs a logged in user.
+     */
+    void fetchGame(unsigned raGameId);
+
+    /** Queues a web request for the app; [callback] gets the answer. */
+    void queueRequest(const rc_api_request_t* request, void (*callback)(const rc_api_server_response_t*, void*), void* data);
+
     /** Web requests waiting to be sent, as a JSON array of {id, url, post, contentType}. Empties the queue. */
     std::string takeRequests();
     /** Answer to request [id]. [status] is the HTTP status, or 0 when the server could not be reached. */

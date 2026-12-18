@@ -140,6 +140,8 @@ public class LibretroDroid {
     public static native void raLoadGame(String hash, int consoleId);
     /** Which of these ROM hashes have achievements on the console, and the user's progress. Answers with a "library" event. */
     public static native void raSyncLibrary(int consoleId, String[] hashes);
+    /** Achievements of a game and the user's unlocks, without loading it. Answers with a "gameinfo" event. */
+    public static native void raFetchGame(int raGameId);
     public static native void raIdle();
     public static native byte[] raTakeRequests();
     /** [status]: HTTP status, or 0 when the server could not be reached. */

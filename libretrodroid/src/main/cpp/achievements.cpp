@@ -27,6 +27,8 @@
 extern "C" {
 #include "rcheevos/include/rc_client.h"
 #include "rcheevos/include/rc_consoles.h"
+#include "rcheevos/include/rc_api_runtime.h"
+#include "rcheevos/include/rc_api_user.h"
 #include "rcheevos/src/rc_libretro.h"
 }
 
@@ -217,17 +219,20 @@ void Achievements::serverCall(
     void* data,
     rc_client_t* client
 ) {
-    auto* self = static_cast<Achievements*>(rc_client_get_userdata(client));
-    std::lock_guard<std::mutex> lock(self->queueLock);
-    int id = ++self->nextRequestId;
-    self->pending[id] = Pending { callback, data };
+    static_cast<Achievements*>(rc_client_get_userdata(client))->queueRequest(request, callback, data);
+}
+
+void Achievements::queueRequest(const rc_api_request_t* request, void (*callback)(const rc_api_server_response_t*, void*), void* data) {
+    std::lock_guard<std::mutex> lock(queueLock);
+    int id = ++nextRequestId;
+    pending[id] = Pending { callback, data };
     std::string json = "{";
     appendField(json, "id", (long long) id);
     appendField(json, "url", request->url);
     appendField(json, "post", request->post_data);
     appendField(json, "contentType", request->content_type, true);
     json += "}";
-    self->requests.push_back(json);
+    requests.push_back(json);
 }
 
 void Achievements::respond(int id, int status, const std::string& body) {
@@ -343,6 +348,131 @@ void Achievements::syncLibrary(unsigned consoleId, const std::vector<std::string
             delete sync;
         }, sync);
     }, sync);
+}
+
+namespace {
+
+struct InfoAchievement {
+    uint32_t id;
+    uint32_t points;
+    uint32_t kind;
+    int rarity;
+    bool unlocked;
+    std::string title;
+    std::string description;
+    std::string badge;
+    std::string badgeLocked;
+};
+
+struct GameInfo {
+    Achievements* self;
+    uint32_t gameId;
+    std::string username;
+    std::string token;
+    std::vector<InfoAchievement> achievements;
+};
+
+void finishGameInfo(GameInfo* info, bool ok) {
+    std::string json = "{";
+    appendField(json, "type", "gameinfo");
+    appendField(json, "ok", ok ? 1 : 0);
+    appendField(json, "id", (long long) info->gameId);
+    json += "\"achievements\":[";
+    for (size_t i = 0; ok && i < info->achievements.size(); i++) {
+        const InfoAchievement& achievement = info->achievements[i];
+        if (i > 0) json += ',';
+        json += "{";
+        appendField(json, "id", (long long) achievement.id);
+        appendField(json, "title", achievement.title.c_str());
+        appendField(json, "description", achievement.description.c_str());
+        appendField(json, "points", (long long) achievement.points);
+        appendField(json, "unlocked", achievement.unlocked ? 1 : 0);
+        appendField(json, "kind", (long long) achievement.kind);
+        appendField(json, "rarity", (long long) achievement.rarity);
+        appendField(json, "badge", achievement.badge.c_str());
+        appendField(json, "badgeLocked", achievement.badgeLocked.c_str(), true);
+        json += "}";
+    }
+    json += "]}";
+    info->self->pushEvent(json);
+    delete info;
+}
+
+void onGameUnlocks(const rc_api_server_response_t* server, void* data) {
+    auto* info = static_cast<GameInfo*>(data);
+    rc_api_fetch_user_unlocks_response_t response {};
+    // Without the unlocks the list is still right, only all locked: better than no list.
+    if (rc_api_process_fetch_user_unlocks_server_response(&response, server) == RC_OK) {
+        for (uint32_t i = 0; i < response.num_achievement_ids; i++) {
+            for (InfoAchievement& achievement : info->achievements) {
+                if (achievement.id == response.achievement_ids[i]) achievement.unlocked = true;
+            }
+        }
+    }
+    rc_api_destroy_fetch_user_unlocks_response(&response);
+    finishGameInfo(info, true);
+}
+
+void onGameSets(const rc_api_server_response_t* server, void* data) {
+    auto* info = static_cast<GameInfo*>(data);
+    rc_api_fetch_game_sets_response_t response {};
+    int result = rc_api_process_fetch_game_sets_server_response(&response, server);
+    if (result == RC_OK) {
+        for (uint32_t s = 0; s < response.num_sets; s++) {
+            const rc_api_achievement_set_definition_t& set = response.sets[s];
+            if (set.type != RC_ACHIEVEMENT_SET_TYPE_CORE) continue;
+            for (uint32_t i = 0; i < set.num_achievements; i++) {
+                const rc_api_achievement_definition_t& definition = set.achievements[i];
+                if (definition.category != RC_ACHIEVEMENT_CATEGORY_CORE) continue;
+                info->achievements.push_back(InfoAchievement {
+                    definition.id, definition.points, definition.type, (int) (definition.rarity * 10.0f), false,
+                    definition.title ? definition.title : "", definition.description ? definition.description : "",
+                    definition.badge_url ? definition.badge_url : "", definition.badge_locked_url ? definition.badge_locked_url : ""
+                });
+            }
+        }
+    }
+    rc_api_destroy_fetch_game_sets_response(&response);
+    if (result != RC_OK || info->achievements.empty()) {
+        finishGameInfo(info, false);
+        return;
+    }
+    rc_api_fetch_user_unlocks_request_t params {};
+    params.username = info->username.c_str();
+    params.api_token = info->token.c_str();
+    params.game_id = info->gameId;
+    params.hardcore = 0;
+    rc_api_request_t request {};
+    if (rc_api_init_fetch_user_unlocks_request(&request, &params) != RC_OK) {
+        finishGameInfo(info, true);
+        return;
+    }
+    info->self->queueRequest(&request, &onGameUnlocks, info);
+    rc_api_destroy_request(&request);
+}
+
+} // namespace
+
+void Achievements::fetchGame(unsigned raGameId) {
+    const rc_client_user_t* user = rc_client_get_user_info(client());
+    auto* info = new GameInfo { this, raGameId, "", "", {} };
+    if (user == nullptr || user->token == nullptr) {
+        finishGameInfo(info, false);
+        return;
+    }
+    info->username = user->username;
+    info->token = user->token;
+    rc_api_fetch_game_sets_request_t params {};
+    params.username = info->username.c_str();
+    params.api_token = info->token.c_str();
+    params.game_id = raGameId;
+    rc_api_request_t request {};
+    if (rc_api_init_fetch_game_sets_request(&request, &params) != RC_OK) {
+        finishGameInfo(info, false);
+        return;
+    }
+    queueRequest(&request, &onGameSets, info);
+    rc_api_destroy_request(&request);
 }
 
 std::string Achievements::takeRequests() {
