@@ -48,6 +48,9 @@ void Environment::deinitialize() {
 
     retro_disk_control_callback = nullptr;
 
+    enabledSensors = 0;
+    for (auto &value : sensorValues) value = 0.0f;
+
     savesDirectory = std::string();
     systemDirectory = std::string();
     language = RETRO_LANGUAGE_ENGLISH;
@@ -203,6 +206,26 @@ void Environment::callback_retro_log(enum retro_log_level level, const char *fmt
     }
 }
 
+bool Environment::callback_set_sensor_state(unsigned port, enum retro_sensor_action action, unsigned rate) {
+    if (port != 0) return false;
+    auto &enabled = Environment::getInstance().enabledSensors;
+    switch (action) {
+        case RETRO_SENSOR_ACCELEROMETER_ENABLE: enabled |= SENSOR_ACCELEROMETER; return true;
+        case RETRO_SENSOR_ACCELEROMETER_DISABLE: enabled &= ~SENSOR_ACCELEROMETER; return true;
+        case RETRO_SENSOR_GYROSCOPE_ENABLE: enabled |= SENSOR_GYROSCOPE; return true;
+        case RETRO_SENSOR_GYROSCOPE_DISABLE: enabled &= ~SENSOR_GYROSCOPE; return true;
+        case RETRO_SENSOR_ILLUMINANCE_ENABLE: enabled |= SENSOR_ILLUMINANCE; return true;
+        case RETRO_SENSOR_ILLUMINANCE_DISABLE: enabled &= ~SENSOR_ILLUMINANCE; return true;
+        default: return false;
+    }
+}
+
+float Environment::callback_get_sensor_input(unsigned port, unsigned id) {
+    auto &values = Environment::getInstance().sensorValues;
+    if (port != 0 || id >= values.size()) return 0.0f;
+    return values[id].load();
+}
+
 bool Environment::callback_set_rumble_state(unsigned port, enum retro_rumble_effect effect, uint16_t strength) {
     return Environment::getInstance().handle_callback_set_rumble_state(port, effect, strength);
 }
@@ -269,6 +292,14 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
             LOGD("Called RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE");
             ((struct retro_rumble_interface*) data)->set_rumble_state = &callback_set_rumble_state;
             return true;
+
+        case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE: {
+            LOGD("Called RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE");
+            auto sensors = static_cast<struct retro_sensor_interface*>(data);
+            sensors->set_sensor_state = &callback_set_sensor_state;
+            sensors->get_sensor_input = &callback_get_sensor_input;
+            return true;
+        }
 
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
             LOGD("Called RETRO_ENVIRONMENT_GET_LOG_INTERFACE");

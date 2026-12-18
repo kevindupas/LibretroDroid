@@ -31,6 +31,7 @@
 #include "../../libretro-common/include/libretro.h"
 #include "log.h"
 #include "rumblestate.h"
+#include <atomic>
 
 class Environment {
 public:
@@ -51,6 +52,19 @@ public:
     );
 
     static bool callback_environment(unsigned cmd, void *data);
+
+    /** NewGBA: device sensors (tilt, gyroscope, light) asked for by the core. */
+    static bool callback_set_sensor_state(unsigned port, enum retro_sensor_action action, unsigned rate);
+    static float callback_get_sensor_input(unsigned port, unsigned id);
+
+    static const unsigned SENSOR_ACCELEROMETER = 1;
+    static const unsigned SENSOR_GYROSCOPE = 2;
+    static const unsigned SENSOR_ILLUMINANCE = 4;
+
+    /** Sensors the core has switched on, as a mask of the SENSOR_ constants. Read from any thread. */
+    unsigned getEnabledSensors() const { return enabledSensors.load(); }
+    /** Latest reading for a RETRO_SENSOR_ id. Written from the sensor thread. */
+    void setSensorValue(unsigned id, float value) { if (id < sensorValues.size()) sensorValues[id].store(value); }
 
     void setEnableVirtualFileSystem(bool value);
     void setEnableMicrophone(bool value);
@@ -145,6 +159,9 @@ private:
     float gameGeometryAspectRatio = -1.0f;
 
     std::array<libretrodroid::RumbleState, 4> rumbleStates;
+
+    std::atomic<unsigned> enabledSensors { 0 };
+    std::array<std::atomic<float>, 8> sensorValues {};
 
     std::unordered_map<std::string, struct Variable> variables;
     bool dirtyVariables = false;

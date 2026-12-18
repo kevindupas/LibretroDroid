@@ -551,6 +551,22 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setRumbleE
     LibretroDroid::getInstance().setRumbleEnabled(enabled);
 }
 
+JNIEXPORT jint JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getEnabledSensors(
+    JNIEnv* env,
+    jclass obj
+) {
+    return (jint) Environment::getInstance().getEnabledSensors();
+}
+
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setSensorValue(
+    JNIEnv* env,
+    jclass obj,
+    jint id,
+    jfloat value
+) {
+    Environment::getInstance().setSensorValue((unsigned) id, value);
+}
+
 JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setFrameSpeed(
     JNIEnv* env,
     jclass obj,

@@ -111,6 +111,23 @@ public class LibretroDroid {
 
     public static native void setRumbleEnabled(boolean enabled);
     public static native void setFrameSpeed(int speed);
+
+    /** Sensors the core asked for: mask of {@link #SENSOR_ACCELEROMETER}, {@link #SENSOR_GYROSCOPE}, {@link #SENSOR_ILLUMINANCE}. Any thread. */
+    public static native int getEnabledSensors();
+    /** Latest reading for a libretro sensor id (SENSOR_ID_ constants). Any thread. */
+    public static native void setSensorValue(int id, float value);
+
+    public static final int SENSOR_ACCELEROMETER = 1;
+    public static final int SENSOR_GYROSCOPE = 2;
+    public static final int SENSOR_ILLUMINANCE = 4;
+
+    public static final int SENSOR_ID_ACCELEROMETER_X = 0;
+    public static final int SENSOR_ID_ACCELEROMETER_Y = 1;
+    public static final int SENSOR_ID_ACCELEROMETER_Z = 2;
+    public static final int SENSOR_ID_GYROSCOPE_X = 3;
+    public static final int SENSOR_ID_GYROSCOPE_Y = 4;
+    public static final int SENSOR_ID_GYROSCOPE_Z = 5;
+    public static final int SENSOR_ID_ILLUMINANCE = 6;
     public static native void setAudioEnabled(boolean enabled);
     public static native void setRewindCapacity(int bytes);
     public static native void setRewinding(boolean enabled);
