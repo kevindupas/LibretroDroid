@@ -27,6 +27,7 @@
 extern "C" {
 #include "rcheevos/include/rc_client.h"
 #include "rcheevos/include/rc_consoles.h"
+#include "rcheevos/include/rc_hash.h"
 #include "rcheevos/include/rc_api_runtime.h"
 #include "rcheevos/include/rc_api_user.h"
 #include "rcheevos/src/rc_libretro.h"
@@ -644,6 +645,11 @@ std::string Achievements::snapshot() {
     }
     json += "]}";
     return json;
+}
+
+std::string Achievements::hashFile(unsigned consoleId, const std::string& path) {
+    char hash[33] = "";
+    return rc_hash_generate_from_file(hash, consoleId, path.c_str()) ? std::string(hash) : std::string();
 }
 
 std::string Achievements::userAgentClause() {

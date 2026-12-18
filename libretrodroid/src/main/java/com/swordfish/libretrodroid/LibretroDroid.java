@@ -142,6 +142,8 @@ public class LibretroDroid {
     public static native void raSyncLibrary(int consoleId, String[] hashes);
     /** Achievements of a game and the user's unlocks, without loading it. Answers with a "gameinfo" event. */
     public static native void raFetchGame(int raGameId);
+    /** RetroAchievements hash of a ROM file, as UTF-8; empty when it cannot be computed. Reads the file: call off the main thread. */
+    public static native byte[] raHashFile(int consoleId, String path);
     public static native void raIdle();
     public static native byte[] raTakeRequests();
     /** [status]: HTTP status, or 0 when the server could not be reached. */

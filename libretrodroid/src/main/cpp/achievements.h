@@ -102,6 +102,12 @@ public:
     std::string takeEvents();
     /** Game, progress and achievements as JSON; "null" when no game with achievements is loaded. */
     std::string snapshot();
+    /**
+     * RetroAchievements hash of the ROM file at [path] for [consoleId], or an empty string. Most
+     * consoles hash the whole file; the DS hashes its header, both programs and the icon.
+     */
+    static std::string hashFile(unsigned consoleId, const std::string& path);
+
     /** Queues an event for the app. */
     void pushEvent(const std::string& json);
 
