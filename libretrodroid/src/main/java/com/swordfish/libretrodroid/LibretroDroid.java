@@ -131,6 +131,15 @@ public class LibretroDroid {
     public static native void setAudioEnabled(boolean enabled);
     public static native void setRewindCapacity(int bytes);
     public static native void setRewinding(boolean enabled);
+
+    /** Keeps the last thirty seconds of the game for a video clip. */
+    public static native void setClipEnabled(boolean enabled);
+    /** frames, width, height, sample rate, stereo audio frames. Read while the game is paused. */
+    public static native long[] getClipInfo();
+    /** Frame [index] (oldest first) as RGB565 into a direct buffer; its time in microseconds, or -1. */
+    public static native long readClipFrame(int index, java.nio.ByteBuffer buffer);
+    /** Newest stereo frames (16-bit, native order) into a direct buffer; how many were written. */
+    public static native int readClipAudio(java.nio.ByteBuffer buffer, int maxFrames);
     public static native void redraw();
     public static native void setAmbient(boolean enabled, float cornerRadius);
     public static native void setShaderConfig(GLRetroShader shader);

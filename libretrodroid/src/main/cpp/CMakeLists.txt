@@ -62,6 +62,8 @@ add_library(libretrodroid SHARED
         shadermanager.cpp
         rewindbuffer.h
         rewindbuffer.cpp
+        clipbuffer.h
+        clipbuffer.cpp
         rumble.h
         rumble.cpp
         rumblestate.h
@@ -101,4 +103,5 @@ target_link_libraries(libretrodroid
                       EGL
                       oboe
                       GLESv3
+                      z
 )

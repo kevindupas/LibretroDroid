@@ -583,6 +583,49 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setRewindC
     LibretroDroid::getInstance().setRewindCapacity(bytes > 0 ? (size_t) bytes : 0);
 }
 
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setClipEnabled(
+    JNIEnv* env,
+    jclass obj,
+    jboolean enabled
+) {
+    LibretroDroid::getInstance().setClipEnabled(enabled);
+}
+
+JNIEXPORT jlongArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getClipInfo(
+    JNIEnv* env,
+    jclass obj
+) {
+    auto info = LibretroDroid::getInstance().clipInfo();
+    jlongArray result = env->NewLongArray(info.size());
+    if (result != nullptr) env->SetLongArrayRegion(result, 0, info.size(), reinterpret_cast<const jlong*>(info.data()));
+    return result;
+}
+
+JNIEXPORT jlong JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_readClipFrame(
+    JNIEnv* env,
+    jclass obj,
+    jint index,
+    jobject buffer
+) {
+    auto* out = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
+    jlong capacity = env->GetDirectBufferCapacity(buffer);
+    if (out == nullptr || capacity <= 0 || index < 0) return -1;
+    return LibretroDroid::getInstance().readClipFrame((size_t) index, out, (size_t) capacity);
+}
+
+JNIEXPORT jint JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_readClipAudio(
+    JNIEnv* env,
+    jclass obj,
+    jobject buffer,
+    jint maxFrames
+) {
+    auto* out = static_cast<int16_t*>(env->GetDirectBufferAddress(buffer));
+    jlong capacity = env->GetDirectBufferCapacity(buffer);
+    if (out == nullptr || capacity <= 0 || maxFrames <= 0) return 0;
+    size_t allowed = std::min<size_t>((size_t) maxFrames, (size_t) capacity / 4);
+    return (jint) LibretroDroid::getInstance().readClipAudio(out, allowed);
+}
+
 JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setRewinding(
     JNIEnv* env,
     jclass obj,

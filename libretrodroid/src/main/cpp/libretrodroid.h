@@ -37,6 +37,7 @@
 #include "fpssync.h"
 #include "input.h"
 #include "rewindbuffer.h"
+#include "clipbuffer.h"
 #include "rumble.h"
 #include "shadermanager.h"
 #include "utils/javautils.h"
@@ -123,6 +124,13 @@ public:
     int currentDisk();
     void changeDisk(unsigned int index);
 
+    /** NewGBA: keeps the last seconds of the game for a video clip. */
+    void setClipEnabled(bool enabled);
+    /** frames, width, height, sample rate, stereo audio frames. */
+    std::array<int64_t, 5> clipInfo();
+    int64_t readClipFrame(size_t index, uint8_t* out, size_t capacity);
+    size_t readClipAudio(int16_t* out, size_t maxFrames);
+
     void setRumbleEnabled(bool enabled);
     bool isRumbleEnabled() const;
     void handleRumbleUpdates(const std::function<void(int, float, float)> &handler);
@@ -171,6 +179,7 @@ private:
     bool preferLowLatencyAudio = false;
     bool rumbleEnabled = false;
 
+    ClipBuffer clipBuffer;
     RewindBuffer rewindBuffer;
     std::vector<uint64_t> rewindScratch;
     size_t rewindStateSize = 0;

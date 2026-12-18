@@ -455,6 +455,7 @@ void LibretroDroid::destroy() {
     core = nullptr;
     rumble = nullptr;
     rewindBuffer.clear();
+    clipBuffer.clear();
     rewindStateSize = 0;
     rewinding = false;
     fpsSync = nullptr;
@@ -519,6 +520,8 @@ void LibretroDroid::step() {
         video->renderFrame();
     }
 
+    clipBuffer.tick();
+
     if (fpsSync) {
         fpsSync->wait();
     }
@@ -566,6 +569,29 @@ bool LibretroDroid::isRumbleEnabled() const {
 void LibretroDroid::setFrameSpeed(unsigned int speed) {
     frameSpeed = speed;
     updateAudioSampleRateMultiplier();
+}
+
+void LibretroDroid::setClipEnabled(bool enabled) {
+    std::lock_guard<std::mutex> lock(coreLock);
+    clipBuffer.setEnabled(enabled);
+}
+
+std::array<int64_t, 5> LibretroDroid::clipInfo() {
+    std::lock_guard<std::mutex> lock(coreLock);
+    return {
+        (int64_t) clipBuffer.frameCount(), (int64_t) clipBuffer.width(), (int64_t) clipBuffer.height(),
+        (int64_t) clipBuffer.sampleRate(), (int64_t) clipBuffer.audioFrames()
+    };
+}
+
+int64_t LibretroDroid::readClipFrame(size_t index, uint8_t* out, size_t capacity) {
+    std::lock_guard<std::mutex> lock(coreLock);
+    return clipBuffer.readFrame(index, out, capacity);
+}
+
+size_t LibretroDroid::readClipAudio(int16_t* out, size_t maxFrames) {
+    std::lock_guard<std::mutex> lock(coreLock);
+    return clipBuffer.readAudio(out, maxFrames);
 }
 
 void LibretroDroid::setRewindCapacity(size_t bytes) {
@@ -655,6 +681,8 @@ void LibretroDroid::handleVideoRefresh(
     unsigned int height,
     size_t pitch
 ) {
+    if (!redrawing) clipBuffer.onFrame(data, width, height, pitch, Environment::getInstance().getPixelFormat());
+
     if (video) {
         video->onNewFrame(data, width, height, pitch);
 
@@ -668,6 +696,8 @@ size_t LibretroDroid::handleAudioCallback(const int16_t *data, size_t frames) {
     if (audio && audioEnabled && !rewinding && !redrawing) {
         audio->write(data, frames);
     }
+    // Sound at normal speed only: fast-forwarded sound would run ahead of the picture.
+    if (!rewinding && !redrawing && frameSpeed == 1) clipBuffer.onAudio(data, frames);
     return frames;
 }
 
@@ -745,6 +775,7 @@ void LibretroDroid::afterGameLoad() {
     fpsSync = std::make_unique<FPSSync>(system_av_info.timing.fps, screenRefreshRate);
 
     double inputSampleRate = system_av_info.timing.sample_rate * fpsSync->getTimeStretchFactor();
+    clipBuffer.setSampleRate((unsigned) std::lround(system_av_info.timing.sample_rate));
 
     audio = std::make_unique<Audio>(
         (int32_t) std::lround(inputSampleRate),
