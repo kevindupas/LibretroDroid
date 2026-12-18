@@ -138,6 +138,8 @@ public class LibretroDroid {
     public static native void raLogout();
     /** After the game is loaded. [hash]: MD5 of the ROM. [consoleId]: 4 Game Boy, 5 Advance, 6 Color. */
     public static native void raLoadGame(String hash, int consoleId);
+    /** Which of these ROM hashes have achievements on the console, and the user's progress. Answers with a "library" event. */
+    public static native void raSyncLibrary(int consoleId, String[] hashes);
     public static native void raIdle();
     public static native byte[] raTakeRequests();
     /** [status]: HTTP status, or 0 when the server could not be reached. */

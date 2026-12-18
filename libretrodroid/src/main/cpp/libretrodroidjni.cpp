@@ -614,6 +614,19 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raLoadGame
     LibretroDroid::getInstance().loadAchievements(raString(env, hash), (unsigned) consoleId);
 }
 
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raSyncLibrary(
+    JNIEnv* env, jclass obj, jint consoleId, jobjectArray hashes
+) {
+    std::vector<std::string> list;
+    jsize count = hashes != nullptr ? env->GetArrayLength(hashes) : 0;
+    for (jsize i = 0; i < count; i++) {
+        auto item = (jstring) env->GetObjectArrayElement(hashes, i);
+        list.push_back(raString(env, item));
+        env->DeleteLocalRef(item);
+    }
+    Achievements::getInstance().syncLibrary((unsigned) consoleId, list);
+}
+
 JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raIdle(JNIEnv* env, jclass obj) {
     Achievements::getInstance().idle();
 }

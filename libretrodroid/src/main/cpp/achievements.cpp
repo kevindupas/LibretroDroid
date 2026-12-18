@@ -19,6 +19,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <strings.h>
 
 #include "log.h"
 #include "libretro/libretro-common/include/libretro.h"
@@ -244,6 +245,104 @@ void Achievements::respond(int id, int status, const std::string& body) {
     // No answer at all: the library keeps what must not be lost (an unlock) and tries again.
     response.http_status_code = status > 0 ? status : RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
     call.callback(&response, call.data);
+}
+
+namespace {
+
+struct LibraryMatch {
+    std::string hash;
+    uint32_t id;
+    std::string title;
+    std::string icon;
+    uint32_t total;
+    uint32_t points;
+    uint32_t unlocked;
+};
+
+struct LibrarySync {
+    Achievements* self;
+    unsigned console;
+    std::vector<std::string> wanted;
+    std::vector<LibraryMatch> matches;
+};
+
+std::string libraryEvent(const LibrarySync& sync, bool ok) {
+    std::string json = "{";
+    appendField(json, "type", "library");
+    appendField(json, "ok", ok ? 1 : 0);
+    appendField(json, "console", (long long) sync.console);
+    json += "\"games\":[";
+    for (size_t i = 0; ok && i < sync.matches.size(); i++) {
+        const LibraryMatch& match = sync.matches[i];
+        if (i > 0) json += ',';
+        json += "{";
+        appendField(json, "hash", match.hash.c_str());
+        appendField(json, "id", (long long) match.id);
+        appendField(json, "title", match.title.c_str());
+        appendField(json, "icon", match.icon.c_str());
+        appendField(json, "total", (long long) match.total);
+        appendField(json, "points", (long long) match.points);
+        appendField(json, "unlocked", (long long) match.unlocked, true);
+        json += "}";
+    }
+    json += "]}";
+    return json;
+}
+
+} // namespace
+
+void Achievements::syncLibrary(unsigned consoleId, const std::vector<std::string>& hashes) {
+    auto* rc = client();
+    auto* sync = new LibrarySync { this, consoleId, hashes, {} };
+    if (rc_client_get_user_info(rc) == nullptr || hashes.empty()) {
+        pushEvent(libraryEvent(*sync, false));
+        delete sync;
+        return;
+    }
+    // First every game of the console with its hashes, then how far the user is in each.
+    rc_client_begin_fetch_game_list(rc, consoleId, [](int result, const char* message, rc_client_game_list_t* list, rc_client_t* client, void* userdata) {
+        auto* sync = static_cast<LibrarySync*>(userdata);
+        if (result != RC_OK || list == nullptr) {
+            sync->self->pushEvent(libraryEvent(*sync, false));
+            delete sync;
+            return;
+        }
+        for (uint32_t i = 0; i < list->num_entries; i++) {
+            const rc_client_game_list_entry_t& entry = list->entries[i];
+            if (entry.num_achievements == 0) continue;
+            for (uint32_t h = 0; h < entry.num_supported_hashes; h++) {
+                const char* hash = entry.supported_hashes[h];
+                if (hash == nullptr) continue;
+                for (const std::string& wanted : sync->wanted) {
+                    if (strcasecmp(wanted.c_str(), hash) != 0) continue;
+                    sync->matches.push_back(LibraryMatch {
+                        wanted, entry.id, entry.name ? entry.name : "", entry.image_url ? entry.image_url : "",
+                        entry.num_achievements, entry.points, 0
+                    });
+                }
+            }
+        }
+        rc_client_destroy_game_list(list);
+        if (sync->matches.empty()) {
+            sync->self->pushEvent(libraryEvent(*sync, true));
+            delete sync;
+            return;
+        }
+        rc_client_begin_fetch_all_user_progress(client, sync->console, [](int result, const char* message, rc_client_all_user_progress_t* progress, rc_client_t* client, void* userdata) {
+            auto* sync = static_cast<LibrarySync*>(userdata);
+            // Without the progress, the games are still worth listing: counts stay at zero until one is played.
+            if (result == RC_OK && progress != nullptr) {
+                for (uint32_t i = 0; i < progress->num_entries; i++) {
+                    for (LibraryMatch& match : sync->matches) {
+                        if (match.id == progress->entries[i].game_id) match.unlocked = progress->entries[i].num_unlocked_achievements;
+                    }
+                }
+            }
+            if (progress != nullptr) rc_client_destroy_all_user_progress(progress);
+            sync->self->pushEvent(libraryEvent(*sync, true));
+            delete sync;
+        }, sync);
+    }, sync);
 }
 
 std::string Achievements::takeRequests() {

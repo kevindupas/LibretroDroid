@@ -25,6 +25,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 struct rc_client_t;
 struct rc_client_event_t;
@@ -78,6 +79,12 @@ public:
     /** A state was loaded or the game rewound: counters started before it mean nothing now. */
     void resetProgress();
 
+    /**
+     * Looks up which of the ROMs in [hashes] (RetroAchievements hashes, lower case) have achievements on
+     * [consoleId], and how far the user is in each. Answers with a "library" event. Needs a logged in user.
+     */
+    void syncLibrary(unsigned consoleId, const std::vector<std::string>& hashes);
+
     /** Web requests waiting to be sent, as a JSON array of {id, url, post, contentType}. Empties the queue. */
     std::string takeRequests();
     /** Answer to request [id]. [status] is the HTTP status, or 0 when the server could not be reached. */
@@ -86,6 +93,9 @@ public:
     std::string takeEvents();
     /** Game, progress and achievements as JSON; "null" when no game with achievements is loaded. */
     std::string snapshot();
+    /** Queues an event for the app. */
+    void pushEvent(const std::string& json);
+
     /** What the server expects at the end of the User-Agent. */
     std::string userAgentClause();
 
@@ -98,7 +108,6 @@ private:
     };
 
     rc_client_t* client();
-    void pushEvent(const std::string& json);
 
     static uint32_t readMemory(uint32_t address, uint8_t* buffer, uint32_t count, rc_client_t* client);
     static void serverCall(
