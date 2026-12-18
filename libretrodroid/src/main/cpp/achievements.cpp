@@ -262,6 +262,8 @@ struct LibraryMatch {
     uint32_t total;
     uint32_t points;
     uint32_t unlocked;
+    /** False: the site knows this dump but its achievements were made for another version of the game. */
+    bool supported;
 };
 
 struct LibrarySync {
@@ -287,6 +289,7 @@ std::string libraryEvent(const LibrarySync& sync, bool ok) {
         appendField(json, "icon", match.icon.c_str());
         appendField(json, "total", (long long) match.total);
         appendField(json, "points", (long long) match.points);
+        appendField(json, "supported", match.supported ? 1 : 0);
         appendField(json, "unlocked", (long long) match.unlocked, true);
         json += "}";
     }
@@ -312,9 +315,34 @@ void Achievements::syncLibrary(unsigned consoleId, const std::vector<std::string
             delete sync;
             return;
         }
+        LOGI("RetroAchievements: console %u has %u games, looking for %zu ROMs", sync->console, list->num_entries, sync->wanted.size());
         for (uint32_t i = 0; i < list->num_entries; i++) {
             const rc_client_game_list_entry_t& entry = list->entries[i];
-            if (entry.num_achievements == 0) continue;
+            // Says why a ROM of the library is left out: known but unsupported dump, or a game without achievements.
+            for (uint32_t h = 0; h < entry.num_unsupported_hashes; h++) {
+                for (const std::string& wanted : sync->wanted) {
+                    if (entry.unsupported_hashes[h] != nullptr && strcasecmp(wanted.c_str(), entry.unsupported_hashes[h]) == 0) {
+                        LOGI("RetroAchievements: %s is an unsupported dump of %s", wanted.c_str(), entry.name ? entry.name : "?");
+                        // Listed all the same, flagged: the player sees the game and why nothing unlocks.
+                        if (entry.num_achievements > 0) {
+                            sync->matches.push_back(LibraryMatch {
+                                wanted, entry.id, entry.name ? entry.name : "", entry.image_url ? entry.image_url : "",
+                                entry.num_achievements, entry.points, 0, false
+                            });
+                        }
+                    }
+                }
+            }
+            if (entry.num_achievements == 0) {
+                for (uint32_t h = 0; h < entry.num_supported_hashes; h++) {
+                    for (const std::string& wanted : sync->wanted) {
+                        if (entry.supported_hashes[h] != nullptr && strcasecmp(wanted.c_str(), entry.supported_hashes[h]) == 0) {
+                            LOGI("RetroAchievements: %s is %s, which has no achievements", wanted.c_str(), entry.name ? entry.name : "?");
+                        }
+                    }
+                }
+                continue;
+            }
             for (uint32_t h = 0; h < entry.num_supported_hashes; h++) {
                 const char* hash = entry.supported_hashes[h];
                 if (hash == nullptr) continue;
@@ -322,12 +350,17 @@ void Achievements::syncLibrary(unsigned consoleId, const std::vector<std::string
                     if (strcasecmp(wanted.c_str(), hash) != 0) continue;
                     sync->matches.push_back(LibraryMatch {
                         wanted, entry.id, entry.name ? entry.name : "", entry.image_url ? entry.image_url : "",
-                        entry.num_achievements, entry.points, 0
+                        entry.num_achievements, entry.points, 0, true
                     });
                 }
             }
         }
         rc_client_destroy_game_list(list);
+        for (const std::string& wanted : sync->wanted) {
+            bool found = false;
+            for (const LibraryMatch& match : sync->matches) found = found || match.hash == wanted;
+            LOGI("RetroAchievements: %s %s", wanted.c_str(), found ? "has achievements" : "is not a game with achievements here");
+        }
         if (sync->matches.empty()) {
             sync->self->pushEvent(libraryEvent(*sync, true));
             delete sync;
@@ -339,7 +372,7 @@ void Achievements::syncLibrary(unsigned consoleId, const std::vector<std::string
             if (result == RC_OK && progress != nullptr) {
                 for (uint32_t i = 0; i < progress->num_entries; i++) {
                     for (LibraryMatch& match : sync->matches) {
-                        if (match.id == progress->entries[i].game_id) match.unlocked = progress->entries[i].num_unlocked_achievements;
+                        if (match.supported && match.id == progress->entries[i].game_id) match.unlocked = progress->entries[i].num_unlocked_achievements;
                     }
                 }
             }
