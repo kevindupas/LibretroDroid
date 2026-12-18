@@ -549,6 +549,30 @@ void Achievements::onEvent(const rc_client_event_t* event, rc_client_t* client) 
         case RC_CLIENT_EVENT_GAME_COMPLETED:
             appendField(json, "type", "completed", true);
             break;
+        // A challenge is on (finish the level without being hit, for instance): its badge stays on screen
+        // until it is won or lost.
+        case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW:
+        case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_HIDE:
+            appendField(json, "type", "challenge");
+            appendField(json, "ok", event->type == RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW ? 1 : 0);
+            appendField(json, "id", (long long) event->achievement->id);
+            appendField(json, "title", event->achievement->title);
+            appendField(json, "badge", event->achievement->badge_url, true);
+            break;
+        // A counted achievement moved forward ("37/100").
+        case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_SHOW:
+        case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_UPDATE:
+            appendField(json, "type", "progress");
+            appendField(json, "ok", (long long) 1);
+            appendField(json, "id", (long long) event->achievement->id);
+            appendField(json, "title", event->achievement->title);
+            appendField(json, "message", event->achievement->measured_progress);
+            appendField(json, "badge", event->achievement->badge_url, true);
+            break;
+        case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_HIDE:
+            appendField(json, "type", "progress");
+            appendField(json, "ok", (long long) 0, true);
+            break;
         case RC_CLIENT_EVENT_SERVER_ERROR:
             appendField(json, "type", "error");
             appendField(json, "message", event->server_error ? event->server_error->error_message : "", true);
@@ -560,7 +584,7 @@ void Achievements::onEvent(const rc_client_event_t* event, rc_client_t* client) 
             appendField(json, "type", "reconnected", true);
             break;
         default:
-            // Leaderboards, challenge and progress indicators: not shown yet.
+            // Leaderboards only run in hardcore mode, which this app does not offer.
             return;
     }
     json += "}";
