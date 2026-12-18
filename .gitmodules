@@ -7,3 +7,6 @@
 	path = libretrodroid/src/main/cpp/libretro/libretro-common
 	url = https://github.com/libretro/libretro-common/
 	shallow = true
+[submodule "libretrodroid/src/main/cpp/rcheevos"]
+	path = libretrodroid/src/main/cpp/rcheevos
+	url = https://github.com/RetroAchievements/rcheevos

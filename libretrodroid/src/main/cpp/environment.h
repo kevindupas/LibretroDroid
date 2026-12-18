@@ -62,6 +62,9 @@ public:
     static const unsigned SENSOR_ILLUMINANCE = 4;
 
     /** Sensors the core has switched on, as a mask of the SENSOR_ constants. Read from any thread. */
+    /** NewGBA: memory map announced by the core, or nullptr. Used to read the console memory for achievements. */
+    const struct retro_memory_map* getMemoryMap() const { return memoryDescriptors.empty() ? nullptr : &memoryMap; }
+
     unsigned getEnabledSensors() const { return enabledSensors.load(); }
     /** Latest reading for a RETRO_SENSOR_ id. Written from the sensor thread. */
     void setSensorValue(unsigned id, float value) { if (id < sensorValues.size()) sensorValues[id].store(value); }
@@ -159,6 +162,9 @@ private:
     float gameGeometryAspectRatio = -1.0f;
 
     std::array<libretrodroid::RumbleState, 4> rumbleStates;
+
+    std::vector<struct retro_memory_descriptor> memoryDescriptors;
+    struct retro_memory_map memoryMap {};
 
     std::atomic<unsigned> enabledSensors { 0 };
     std::array<std::atomic<float>, 8> sensorValues {};

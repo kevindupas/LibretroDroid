@@ -38,6 +38,7 @@
 #include "input.h"
 #include "rewindbuffer.h"
 #include "clipbuffer.h"
+#include "achievements.h"
 #include "rumble.h"
 #include "shadermanager.h"
 #include "utils/javautils.h"
@@ -123,6 +124,9 @@ public:
     int availableDisks();
     int currentDisk();
     void changeDisk(unsigned int index);
+
+    /** NewGBA: starts RetroAchievements for the loaded game. No-op when nobody is logged in. */
+    void loadAchievements(const std::string& hash, unsigned consoleId);
 
     /** NewGBA: keeps the last seconds of the game for a video clip. */
     void setClipEnabled(bool enabled);

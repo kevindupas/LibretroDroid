@@ -21,7 +21,21 @@ set (LIBRETRO_COMMON
         libretro/libretro-common/time/rtime.c
 )
 
+# NewGBA: RetroAchievements (rcheevos, MIT). Built without thread support of its own for the hash
+# helpers we do not use; the client is thread safe through pthread.
+file(GLOB RCHEEVOS_SOURCES
+        rcheevos/src/*.c
+        rcheevos/src/rapi/*.c
+        rcheevos/src/rcheevos/*.c
+        rcheevos/src/rhash/*.c
+)
+include_directories("rcheevos/include")
+include_directories("rcheevos/src")
+
 add_library(libretrodroid SHARED
+        ${RCHEEVOS_SOURCES}
+        achievements.h
+        achievements.cpp
         libretrodroidjni.h
         libretrodroidjni.cpp
         libretrodroid.h

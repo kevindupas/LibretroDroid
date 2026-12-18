@@ -1,0 +1,369 @@
+/*
+ *     Copyright (C) 2026  NewGBA contributors
+ *
+ *     This program is free software: you can redistribute it and/or modify
+ *     it under the terms of the GNU General Public License as published by
+ *     the Free Software Foundation, either version 3 of the License, or
+ *     (at your option) any later version.
+ *
+ *     This program is distributed in the hope that it will be useful,
+ *     but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *     GNU General Public License for more details.
+ *
+ *     You should have received a copy of the GNU General Public License
+ *     along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include "achievements.h"
+
+#include <cstdio>
+#include <cstring>
+
+#include "log.h"
+#include "libretro/libretro-common/include/libretro.h"
+
+extern "C" {
+#include "rcheevos/include/rc_client.h"
+#include "rcheevos/include/rc_consoles.h"
+#include "rcheevos/src/rc_libretro.h"
+}
+
+namespace libretrodroid {
+
+namespace {
+
+// Memory of the running game, as rcheevos addresses it. Guarded by memoryLock: the library may read
+// it from the thread that delivers a web answer while the game is being closed on another.
+std::mutex memoryLock;
+rc_libretro_memory_regions_t memoryRegions {};
+bool memoryReady = false;
+void* (*coreMemoryData)(unsigned) = nullptr;
+size_t (*coreMemorySize)(unsigned) = nullptr;
+
+void coreMemoryInfo(uint32_t id, rc_libretro_core_memory_info_t* info) {
+    info->data = coreMemoryData ? static_cast<uint8_t*>(coreMemoryData(id)) : nullptr;
+    info->size = coreMemorySize ? coreMemorySize(id) : 0;
+}
+
+void appendJson(std::string& out, const char* text) {
+    out += '"';
+    for (const char* c = text ? text : ""; *c; c++) {
+        switch (*c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(*c) < 0x20) {
+                    char escaped[8];
+                    snprintf(escaped, sizeof(escaped), "\\u%04x", *c);
+                    out += escaped;
+                } else {
+                    out += *c;
+                }
+        }
+    }
+    out += '"';
+}
+
+void appendField(std::string& out, const char* name, const char* value, bool last = false) {
+    appendJson(out, name);
+    out += ':';
+    appendJson(out, value);
+    if (!last) out += ',';
+}
+
+void appendField(std::string& out, const char* name, long long value, bool last = false) {
+    appendJson(out, name);
+    out += ':';
+    out += std::to_string(value);
+    if (!last) out += ',';
+}
+
+} // namespace
+
+rc_client_t* Achievements::client() {
+    std::lock_guard<std::mutex> lock(clientLock);
+    if (rcClient == nullptr) {
+        rcClient = rc_client_create(&Achievements::readMemory, &Achievements::serverCall);
+        rc_client_set_userdata(rcClient, this);
+        rc_client_set_event_handler(rcClient, &Achievements::onEvent);
+        rc_client_enable_logging(rcClient, RC_CLIENT_LOG_LEVEL_WARN, &Achievements::onLog);
+        rc_client_set_hardcore_enabled(rcClient, 0);
+    }
+    return rcClient;
+}
+
+void Achievements::onLog(const char* message, const rc_client_t* client) {
+    LOGI("RetroAchievements: %s", message);
+}
+
+void Achievements::pushEvent(const std::string& json) {
+    std::lock_guard<std::mutex> lock(queueLock);
+    events.push_back(json);
+}
+
+void Achievements::login(const std::string& username, const std::string& secret, bool password) {
+    auto* rc = client();
+    if (password) {
+        rc_client_begin_login_with_password(rc, username.c_str(), secret.c_str(), &Achievements::onLogin, this);
+    } else {
+        rc_client_begin_login_with_token(rc, username.c_str(), secret.c_str(), &Achievements::onLogin, this);
+    }
+}
+
+void Achievements::onLogin(int result, const char* message, rc_client_t* client, void* userdata) {
+    auto* self = static_cast<Achievements*>(userdata);
+    std::string json = "{";
+    appendField(json, "type", "login");
+    appendField(json, "ok", result == RC_OK ? 1 : 0);
+    // Wrong password or expired token, as opposed to a server that could not be reached.
+    appendField(json, "rejected", (result == RC_INVALID_CREDENTIALS || result == RC_EXPIRED_TOKEN || result == RC_ACCESS_DENIED) ? 1 : 0);
+    const rc_client_user_t* user = result == RC_OK ? rc_client_get_user_info(client) : nullptr;
+    if (user != nullptr) {
+        char avatar[256] = "";
+        rc_client_user_get_image_url(user, avatar, sizeof(avatar));
+        appendField(json, "username", user->username);
+        appendField(json, "displayName", user->display_name);
+        appendField(json, "token", user->token);
+        appendField(json, "avatar", avatar);
+        appendField(json, "score", (long long) user->score_softcore);
+    }
+    appendField(json, "message", message, true);
+    json += "}";
+    self->pushEvent(json);
+}
+
+void Achievements::logout() {
+    {
+        std::lock_guard<std::mutex> lock(clientLock);
+        if (rcClient == nullptr) return;
+    }
+    gameActive = false;
+    rc_client_logout(rcClient);
+}
+
+void Achievements::loadGame(
+    const std::string& hash,
+    unsigned consoleId,
+    const retro_memory_map* memoryMap,
+    void* (*getMemoryData)(unsigned),
+    size_t (*getMemorySize)(unsigned)
+) {
+    auto* rc = client();
+    if (rc_client_get_user_info(rc) == nullptr) return;
+    {
+        std::lock_guard<std::mutex> lock(memoryLock);
+        if (memoryReady) rc_libretro_memory_destroy(&memoryRegions);
+        coreMemoryData = getMemoryData;
+        coreMemorySize = getMemorySize;
+        memoryReady = rc_libretro_memory_init(&memoryRegions, memoryMap, &coreMemoryInfo, consoleId) != 0;
+    }
+    rc_client_begin_load_game(rc, hash.c_str(), &Achievements::onGameLoaded, this);
+}
+
+void Achievements::onGameLoaded(int result, const char* message, rc_client_t* client, void* userdata) {
+    auto* self = static_cast<Achievements*>(userdata);
+    self->gameActive = result == RC_OK && rc_client_is_game_loaded(client);
+    std::string json = "{";
+    appendField(json, "type", "game");
+    appendField(json, "ok", result == RC_OK ? 1 : 0);
+    // The server answered, and does not know this ROM: nothing to retry.
+    appendField(json, "unknown", result == RC_NO_GAME_LOADED ? 1 : 0);
+    appendField(json, "message", message, true);
+    json += "}";
+    self->pushEvent(json);
+}
+
+void Achievements::unloadGame() {
+    gameActive = false;
+    {
+        std::lock_guard<std::mutex> lock(clientLock);
+        if (rcClient == nullptr) return;
+    }
+    rc_client_unload_game(rcClient);
+    std::lock_guard<std::mutex> lock(memoryLock);
+    if (memoryReady) rc_libretro_memory_destroy(&memoryRegions);
+    memoryReady = false;
+    coreMemoryData = nullptr;
+    coreMemorySize = nullptr;
+}
+
+void Achievements::doFrame() {
+    if (gameActive) rc_client_do_frame(rcClient);
+}
+
+void Achievements::idle() {
+    std::lock_guard<std::mutex> lock(clientLock);
+    if (rcClient != nullptr) rc_client_idle(rcClient);
+}
+
+void Achievements::resetProgress() {
+    if (gameActive) rc_client_deserialize_progress_sized(rcClient, nullptr, 0);
+}
+
+uint32_t Achievements::readMemory(uint32_t address, uint8_t* buffer, uint32_t count, rc_client_t* client) {
+    std::lock_guard<std::mutex> lock(memoryLock);
+    if (!memoryReady) return 0;
+    return rc_libretro_memory_read(&memoryRegions, address, buffer, count);
+}
+
+void Achievements::serverCall(
+    const rc_api_request_t* request,
+    void (*callback)(const rc_api_server_response_t*, void*),
+    void* data,
+    rc_client_t* client
+) {
+    auto* self = static_cast<Achievements*>(rc_client_get_userdata(client));
+    std::lock_guard<std::mutex> lock(self->queueLock);
+    int id = ++self->nextRequestId;
+    self->pending[id] = Pending { callback, data };
+    std::string json = "{";
+    appendField(json, "id", (long long) id);
+    appendField(json, "url", request->url);
+    appendField(json, "post", request->post_data);
+    appendField(json, "contentType", request->content_type, true);
+    json += "}";
+    self->requests.push_back(json);
+}
+
+void Achievements::respond(int id, int status, const std::string& body) {
+    Pending call {};
+    {
+        std::lock_guard<std::mutex> lock(queueLock);
+        auto found = pending.find(id);
+        if (found == pending.end()) return;
+        call = found->second;
+        pending.erase(found);
+    }
+    rc_api_server_response_t response {};
+    response.body = body.data();
+    response.body_length = body.size();
+    // No answer at all: the library keeps what must not be lost (an unlock) and tries again.
+    response.http_status_code = status > 0 ? status : RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
+    call.callback(&response, call.data);
+}
+
+std::string Achievements::takeRequests() {
+    std::lock_guard<std::mutex> lock(queueLock);
+    std::string json = "[";
+    for (size_t i = 0; i < requests.size(); i++) {
+        if (i > 0) json += ',';
+        json += requests[i];
+    }
+    json += "]";
+    requests.clear();
+    return json;
+}
+
+std::string Achievements::takeEvents() {
+    std::lock_guard<std::mutex> lock(queueLock);
+    std::string json = "[";
+    for (size_t i = 0; i < events.size(); i++) {
+        if (i > 0) json += ',';
+        json += events[i];
+    }
+    json += "]";
+    events.clear();
+    return json;
+}
+
+void Achievements::onEvent(const rc_client_event_t* event, rc_client_t* client) {
+    auto* self = static_cast<Achievements*>(rc_client_get_userdata(client));
+    std::string json = "{";
+    switch (event->type) {
+        case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED: {
+            const rc_client_achievement_t* achievement = event->achievement;
+            appendField(json, "type", "unlock");
+            appendField(json, "id", (long long) achievement->id);
+            appendField(json, "title", achievement->title);
+            appendField(json, "description", achievement->description);
+            appendField(json, "points", (long long) achievement->points);
+            appendField(json, "badge", achievement->badge_url, true);
+            break;
+        }
+        case RC_CLIENT_EVENT_GAME_COMPLETED:
+            appendField(json, "type", "completed", true);
+            break;
+        case RC_CLIENT_EVENT_SERVER_ERROR:
+            appendField(json, "type", "error");
+            appendField(json, "message", event->server_error ? event->server_error->error_message : "", true);
+            break;
+        case RC_CLIENT_EVENT_DISCONNECTED:
+            appendField(json, "type", "disconnected", true);
+            break;
+        case RC_CLIENT_EVENT_RECONNECTED:
+            appendField(json, "type", "reconnected", true);
+            break;
+        default:
+            // Leaderboards, challenge and progress indicators: not shown yet.
+            return;
+    }
+    json += "}";
+    self->pushEvent(json);
+}
+
+std::string Achievements::snapshot() {
+    {
+        std::lock_guard<std::mutex> lock(clientLock);
+        if (rcClient == nullptr) return "null";
+    }
+    const rc_client_game_t* game = rc_client_get_game_info(rcClient);
+    if (game == nullptr || game->id == 0) return "null";
+
+    rc_client_user_game_summary_t summary {};
+    rc_client_get_user_game_summary(rcClient, &summary);
+
+    std::string json = "{";
+    appendField(json, "id", (long long) game->id);
+    appendField(json, "title", game->title);
+    appendField(json, "icon", game->badge_url);
+    appendField(json, "total", (long long) summary.num_core_achievements);
+    appendField(json, "unlocked", (long long) summary.num_unlocked_achievements);
+    appendField(json, "points", (long long) summary.points_core);
+    appendField(json, "pointsUnlocked", (long long) summary.points_unlocked);
+    json += "\"achievements\":[";
+
+    rc_client_achievement_list_t* list = rc_client_create_achievement_list(
+        rcClient, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE
+    );
+    bool first = true;
+    if (list != nullptr) {
+        for (uint32_t b = 0; b < list->num_buckets; b++) {
+            const rc_client_achievement_bucket_t& bucket = list->buckets[b];
+            for (uint32_t i = 0; i < bucket.num_achievements; i++) {
+                const rc_client_achievement_t* achievement = bucket.achievements[i];
+                if (!first) json += ',';
+                first = false;
+                json += "{";
+                appendField(json, "id", (long long) achievement->id);
+                appendField(json, "title", achievement->title);
+                appendField(json, "description", achievement->description);
+                appendField(json, "points", (long long) achievement->points);
+                appendField(json, "unlocked", achievement->unlocked != RC_CLIENT_ACHIEVEMENT_UNLOCKED_NONE ? 1 : 0);
+                appendField(json, "unlockTime", (long long) achievement->unlock_time);
+                appendField(json, "supported", bucket.bucket_type != RC_CLIENT_ACHIEVEMENT_BUCKET_UNSUPPORTED ? 1 : 0);
+                appendField(json, "kind", (long long) achievement->type);
+                // Share of players who have it, in tenths of a percent.
+                appendField(json, "rarity", (long long) (achievement->rarity * 10.0f));
+                appendField(json, "progress", achievement->measured_progress);
+                appendField(json, "badge", achievement->badge_url);
+                appendField(json, "badgeLocked", achievement->badge_locked_url, true);
+                json += "}";
+            }
+        }
+        rc_client_destroy_achievement_list(list);
+    }
+    json += "]}";
+    return json;
+}
+
+std::string Achievements::userAgentClause() {
+    char clause[64] = "";
+    rc_client_get_user_agent_clause(client(), clause, sizeof(clause));
+    return clause;
+}
+
+} //namespace libretrodroid

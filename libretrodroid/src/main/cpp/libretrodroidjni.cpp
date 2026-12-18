@@ -583,6 +583,69 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setRewindC
     LibretroDroid::getInstance().setRewindCapacity(bytes > 0 ? (size_t) bytes : 0);
 }
 
+static std::string raString(JNIEnv* env, jstring value) {
+    if (value == nullptr) return "";
+    const char* chars = env->GetStringUTFChars(value, nullptr);
+    std::string result(chars != nullptr ? chars : "");
+    if (chars != nullptr) env->ReleaseStringUTFChars(value, chars);
+    return result;
+}
+
+/** UTF-8 as bytes: titles may hold characters that NewStringUTF refuses. */
+static jbyteArray raBytes(JNIEnv* env, const std::string& text) {
+    jbyteArray result = env->NewByteArray((jsize) text.size());
+    if (result != nullptr) env->SetByteArrayRegion(result, 0, (jsize) text.size(), reinterpret_cast<const jbyte*>(text.data()));
+    return result;
+}
+
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raLogin(
+    JNIEnv* env, jclass obj, jstring username, jstring secret, jboolean password
+) {
+    Achievements::getInstance().login(raString(env, username), raString(env, secret), password);
+}
+
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raLogout(JNIEnv* env, jclass obj) {
+    Achievements::getInstance().logout();
+}
+
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raLoadGame(
+    JNIEnv* env, jclass obj, jstring hash, jint consoleId
+) {
+    LibretroDroid::getInstance().loadAchievements(raString(env, hash), (unsigned) consoleId);
+}
+
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raIdle(JNIEnv* env, jclass obj) {
+    Achievements::getInstance().idle();
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raTakeRequests(JNIEnv* env, jclass obj) {
+    return raBytes(env, Achievements::getInstance().takeRequests());
+}
+
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raRespond(
+    JNIEnv* env, jclass obj, jint id, jint status, jbyteArray body
+) {
+    std::string text;
+    if (body != nullptr) {
+        jsize size = env->GetArrayLength(body);
+        text.resize((size_t) size);
+        env->GetByteArrayRegion(body, 0, size, reinterpret_cast<jbyte*>(&text[0]));
+    }
+    Achievements::getInstance().respond(id, status, text);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raTakeEvents(JNIEnv* env, jclass obj) {
+    return raBytes(env, Achievements::getInstance().takeEvents());
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raSnapshot(JNIEnv* env, jclass obj) {
+    return raBytes(env, Achievements::getInstance().snapshot());
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_raUserAgentClause(JNIEnv* env, jclass obj) {
+    return raBytes(env, Achievements::getInstance().userAgentClause());
+}
+
 JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setClipEnabled(
     JNIEnv* env,
     jclass obj,

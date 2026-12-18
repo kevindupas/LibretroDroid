@@ -152,7 +152,9 @@ bool LibretroDroid::unserializeState(int8_t *data, size_t size) {
     requireCore();
 
     Environment::getInstance().markVariablesDirty();
-    return core->retro_unserialize(data, size);
+    bool restored = core->retro_unserialize(data, size);
+    if (restored) Achievements::getInstance().resetProgress();
+    return restored;
 }
 
 JNIEXPORT jboolean JNICALL LibretroDroid::unserializeSRAM(int8_t* data, size_t size) {
@@ -448,6 +450,8 @@ void LibretroDroid::destroy() {
         Environment::getInstance().getHwContextDestroy()();
     }
 
+    Achievements::getInstance().unloadGame();
+
     core->retro_unload_game();
     core->retro_deinit();
 
@@ -506,8 +510,10 @@ void LibretroDroid::step() {
     if (rewinding && rewindBuffer.hasState()) {
         if (frames > 0) stepRewind();
     } else {
-        for (size_t i = 0; i < frames * frameSpeed; i++)
+        for (size_t i = 0; i < frames * frameSpeed; i++) {
             core->retro_run();
+            Achievements::getInstance().doFrame();
+        }
 
         framesSinceCapture += frames;
         if (rewindBuffer.isEnabled() && framesSinceCapture >= REWIND_CAPTURE_INTERVAL) {
@@ -571,6 +577,14 @@ void LibretroDroid::setFrameSpeed(unsigned int speed) {
     updateAudioSampleRateMultiplier();
 }
 
+void LibretroDroid::loadAchievements(const std::string& hash, unsigned consoleId) {
+    std::lock_guard<std::mutex> lock(coreLock);
+    if (core == nullptr) return;
+    Achievements::getInstance().loadGame(
+        hash, consoleId, Environment::getInstance().getMemoryMap(), core->retro_get_memory_data, core->retro_get_memory_size
+    );
+}
+
 void LibretroDroid::setClipEnabled(bool enabled) {
     std::lock_guard<std::mutex> lock(coreLock);
     clipBuffer.setEnabled(enabled);
@@ -604,7 +618,10 @@ void LibretroDroid::setRewinding(bool enabled) {
     std::lock_guard<std::mutex> lock(coreLock);
 
     // Restored states carry the colours they were captured with.
-    if (rewinding && !enabled) Environment::getInstance().markVariablesDirty();
+    if (rewinding && !enabled) {
+        Environment::getInstance().markVariablesDirty();
+        Achievements::getInstance().resetProgress();
+    }
     rewinding = enabled;
     framesSinceCapture = 0;
 }

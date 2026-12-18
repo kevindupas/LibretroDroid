@@ -48,6 +48,8 @@ void Environment::deinitialize() {
 
     retro_disk_control_callback = nullptr;
 
+    memoryDescriptors.clear();
+    memoryMap = {};
     enabledSensors = 0;
     for (auto &value : sensorValues) value = 0.0f;
 
@@ -292,6 +294,16 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
             LOGD("Called RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE");
             ((struct retro_rumble_interface*) data)->set_rumble_state = &callback_set_rumble_state;
             return true;
+
+        case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: {
+            LOGD("Called RETRO_ENVIRONMENT_SET_MEMORY_MAPS");
+            // The descriptors are only valid during the call: copied. The memory they point to belongs to the core.
+            auto map = static_cast<const struct retro_memory_map*>(data);
+            memoryDescriptors.assign(map->descriptors, map->descriptors + map->num_descriptors);
+            memoryMap.descriptors = memoryDescriptors.data();
+            memoryMap.num_descriptors = (unsigned) memoryDescriptors.size();
+            return true;
+        }
 
         case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE: {
             LOGD("Called RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE");

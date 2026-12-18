@@ -132,6 +132,20 @@ public class LibretroDroid {
     public static native void setRewindCapacity(int bytes);
     public static native void setRewinding(boolean enabled);
 
+    // RetroAchievements. The native side queues web requests and events; the caller sends the
+    // requests, hands the answers back, and reads the events. Texts are UTF-8 JSON. Any thread.
+    public static native void raLogin(String username, String secret, boolean password);
+    public static native void raLogout();
+    /** After the game is loaded. [hash]: MD5 of the ROM. [consoleId]: 4 Game Boy, 5 Advance, 6 Color. */
+    public static native void raLoadGame(String hash, int consoleId);
+    public static native void raIdle();
+    public static native byte[] raTakeRequests();
+    /** [status]: HTTP status, or 0 when the server could not be reached. */
+    public static native void raRespond(int id, int status, byte[] body);
+    public static native byte[] raTakeEvents();
+    public static native byte[] raSnapshot();
+    public static native byte[] raUserAgentClause();
+
     /** Keeps the last thirty seconds of the game for a video clip. */
     public static native void setClipEnabled(boolean enabled);
     /** frames, width, height, sample rate, stereo audio frames. Read while the game is paused. */
