@@ -165,6 +165,14 @@ public class LibretroDroid {
     public static native void setShaderConfig(GLRetroShader shader);
     public static native void setViewport(float x, float y, float width, float height);
     public static native void setViewportAlignment(int viewportAlignment);
+    /** NewGBA: part of the frame drawn on the main surface (0..1, origin at the top left of the picture). */
+    public static native void setCrop(float x, float y, float width, float height);
+    /** NewGBA: a second window showing another part of the frame; a null surface removes it. Any thread. */
+    public static native void setSecondScreen(android.view.Surface surface, float x, float y, float width, float height);
+    /** NewGBA: pointer position in the whole frame (0..1); outside means released. */
+    public static native void onPointerEvent(float x, float y);
+    /** NewGBA: draws the last frame again (GL thread), for a second screen that appeared while paused. */
+    public static native void refreshVideo();
 
     public static native byte[] serializeState();
     public static native boolean unserializeState(byte[] state);

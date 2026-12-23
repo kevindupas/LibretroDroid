@@ -18,6 +18,7 @@
 #include <jni.h>
 
 #include <EGL/egl.h>
+#include <android/native_window_jni.h>
 
 #include <memory>
 #include <string>
@@ -761,6 +762,46 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setViewpor
     jfloat height
 ) {
     LibretroDroid::getInstance().setViewport(Rect(x, y, width, height));
+}
+
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setCrop(
+    JNIEnv* env,
+    jclass obj,
+    jfloat x,
+    jfloat y,
+    jfloat width,
+    jfloat height
+) {
+    LibretroDroid::getInstance().setCrop(Rect(x, y, width, height));
+}
+
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setSecondScreen(
+    JNIEnv* env,
+    jclass obj,
+    jobject surface,
+    jfloat x,
+    jfloat y,
+    jfloat width,
+    jfloat height
+) {
+    ANativeWindow* window = surface != nullptr ? ANativeWindow_fromSurface(env, surface) : nullptr;
+    LibretroDroid::getInstance().setSecondScreen(window, Rect(x, y, width, height));
+}
+
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_refreshVideo(
+    JNIEnv* env,
+    jclass obj
+) {
+    LibretroDroid::getInstance().refreshVideo();
+}
+
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onPointerEvent(
+    JNIEnv* env,
+    jclass obj,
+    jfloat x,
+    jfloat y
+) {
+    LibretroDroid::getInstance().onPointerEvent(x, y);
 }
 
 JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setViewportAlignment(

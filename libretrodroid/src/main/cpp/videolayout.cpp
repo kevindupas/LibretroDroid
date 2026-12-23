@@ -50,7 +50,7 @@ void VideoLayout::updateForegroundVertices() {
     float screenW = screenWidth * viewportRect.getWidth();
     float screenH = screenHeight * viewportRect.getHeight();
     float screenAspect = screenW / screenH;
-    float contentAspect = aspectRatio;
+    float contentAspect = aspectRatio * crop.getWidth() / crop.getHeight();
 
     float scaleX = viewportRect.getWidth();
     float scaleY = viewportRect.getHeight();
@@ -197,6 +197,28 @@ void VideoLayout::updateViewportAlignment(unsigned int viewportAlignment) {
     updateBuffers();
 }
 
+void VideoLayout::updateCrop(Rect crop) {
+    LOGD("Updated crop to : (%f, %f, %f, %f)", crop.getX(), crop.getY(), crop.getWidth(), crop.getHeight());
+
+    this->crop = crop;
+    textureCoordinates = textureCoordinatesFor(crop, bottomLeftOrigin);
+    updateBuffers();
+}
+
+std::array<float, 12> VideoLayout::textureCoordinatesFor(Rect crop, bool bottomLeftOrigin) {
+    float u0 = crop.getX();
+    float u1 = crop.getX() + crop.getWidth();
+    // With a bottom left origin the first row of the texture is the bottom of the picture.
+    float v0 = bottomLeftOrigin ? 1.0F - (crop.getY() + crop.getHeight()) : crop.getY();
+    float v1 = bottomLeftOrigin ? 1.0F - crop.getY() : crop.getY() + crop.getHeight();
+    return { u0, v0, u0, v1, u1, v0, u1, v0, u0, v1, u1, v1 };
+}
+
+std::array<float, 12> VideoLayout::fullVertices(bool bottomLeftOrigin) {
+    float top = bottomLeftOrigin ? -1.0F : +1.0F;
+    return { -1.0F, top, -1.0F, -top, +1.0F, top, +1.0F, top, -1.0F, -top, +1.0F, -top };
+}
+
 void VideoLayout::updateRotation(float rotation) {
     LOGD("Updated rotation to : %f", rotation);
 
@@ -225,6 +247,10 @@ std::pair<float, float> VideoLayout::getRelativePosition(float touchX, float tou
 
     float relativeX = (touchX - xMin) / (xMax - xMin);
     float relativeY = (touchY - yMin) / (yMax - yMin);
+
+    // The pointer is given to the core in the coordinates of the whole frame.
+    relativeX = crop.getX() + relativeX * crop.getWidth();
+    relativeY = crop.getY() + relativeY * crop.getHeight();
 
     LOGD("Computed relative touch position: %.2f, %.2f", relativeX, relativeY);
 

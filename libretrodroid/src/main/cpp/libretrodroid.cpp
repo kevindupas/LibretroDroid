@@ -177,8 +177,10 @@ JNIEXPORT jboolean JNICALL LibretroDroid::unserializeSRAM(int8_t* data, size_t s
     if (rtcState == nullptr) rtcSize = 0;
 
     if (size > sramSize + rtcSize) {
-        LOGE("Cannot load SRAM: size mismatch (%zu > %zu + %zu)", size, sramSize, rtcSize);
-        return false;
+        // NewGBA: other emulators append data the core does not expose (mGBA writes 16 bytes of
+        // clock after a GBA save). Refusing the file would start a new game over a valid save.
+        LOGW("SRAM larger than expected (%zu > %zu + %zu): trailing bytes ignored", size, sramSize, rtcSize);
+        size = sramSize + rtcSize;
     }
 
     size_t sramBytes = size < sramSize ? size : sramSize;
@@ -243,10 +245,12 @@ void LibretroDroid::onSurfaceCreated() {
         immersiveModeEnabled,
         viewportRect,
         immersiveModeConfig,
-        viewportAlignment
+        viewportAlignment,
+        &secondScreen
     );
 
     video = std::unique_ptr<Video>(newVideo);
+    video->updateCrop(cropRect);
     video->updateAmbient(immersiveModeEnabled, ambientCornerRadius);
 
     if (Environment::getInstance().getHwContextReset() != nullptr) {
@@ -825,6 +829,33 @@ void LibretroDroid::setViewport(Rect viewportRect) {
 
     if (video != nullptr) {
         video->updateViewportSize(viewportRect);
+    }
+}
+
+void LibretroDroid::setCrop(Rect crop) {
+    this->cropRect = crop;
+
+    if (video != nullptr) {
+        video->updateCrop(crop);
+    }
+}
+
+void LibretroDroid::setSecondScreen(ANativeWindow* window, Rect crop) {
+    secondScreen.setCrop(crop);
+    secondScreen.setWindow(window);
+}
+
+void LibretroDroid::refreshVideo() {
+    std::lock_guard<std::mutex> lock(coreLock);
+    if (core == nullptr || video == nullptr || video->rendersInVideoCallback()) return;
+    video->renderFrame();
+}
+
+void LibretroDroid::onPointerEvent(float x, float y) {
+    std::lock_guard<std::mutex> lock(coreLock);
+    if (input) {
+        bool inside = x >= 0.0F && x <= 1.0F && y >= 0.0F && y <= 1.0F;
+        input->onMotionEvent(0, Input::MOTION_SOURCE_POINTER, inside ? x : -10.0F, inside ? y : -10.0F);
     }
 }
 

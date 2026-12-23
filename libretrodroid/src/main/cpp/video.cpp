@@ -143,7 +143,8 @@ void Video::updateProgram() {
 }
 
 void Video::renderFrame() {
-    if (skipDuplicateFrames && !isDirty) return;
+    bool secondWaiting = secondScreen != nullptr && secondScreen->needsFrame();
+    if (skipDuplicateFrames && !isDirty && !secondWaiting) return;
     isDirty = false;
 
     glDisable(GL_DEPTH_TEST);
@@ -184,7 +185,8 @@ void Video::renderFrame() {
         glVertexAttribPointer(shader.gvPositionHandle, 2, GL_FLOAT, GL_FALSE, 0, vertices.data());
         glEnableVertexAttribArray(shader.gvPositionHandle);
 
-        auto coordinates = videoLayout.getTextureCoordinates();
+        // Only the pass drawn on screen is cropped: the others work on the whole frame.
+        auto coordinates = isLastPass ? videoLayout.getTextureCoordinates() : videoLayout.getFullTextureCoordinates();
         glVertexAttribPointer(shader.gvCoordinateHandle, 2, GL_FLOAT, GL_FALSE, 0, coordinates.data());
         glEnableVertexAttribArray(shader.gvCoordinateHandle);
 
@@ -236,6 +238,69 @@ void Video::renderFrame() {
             ambientCornerRadius
         );
     }
+
+    renderSecondScreen();
+}
+
+/** The last pass again, on the second window: it reuses what the earlier passes left. */
+void Video::renderSecondScreen() {
+    if (secondScreen == nullptr || shadersChain.empty()) return;
+
+    secondScreen->render([&](int width, int height, Rect crop) {
+        auto index = (int) shadersChain.size() - 1;
+        auto shader = shadersChain[index];
+        auto passData = renderer->getPassData(index);
+        auto vertices = VideoLayout::fullVertices(videoLayout.isBottomLeftOrigin());
+        auto coordinates = VideoLayout::textureCoordinatesFor(crop, videoLayout.isBottomLeftOrigin());
+
+        glDisable(GL_DEPTH_TEST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, width, height);
+        glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        glUseProgram(shader.gProgram);
+
+        glVertexAttribPointer(shader.gvPositionHandle, 2, GL_FLOAT, GL_FALSE, 0, vertices.data());
+        glEnableVertexAttribArray(shader.gvPositionHandle);
+        glVertexAttribPointer(shader.gvCoordinateHandle, 2, GL_FLOAT, GL_FALSE, 0, coordinates.data());
+        glEnableVertexAttribArray(shader.gvCoordinateHandle);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, renderer->getTexture());
+        glUniform1i(shader.gTextureHandle, 0);
+
+        if (shader.gPreviousPassTextureHandle != -1 && passData.texture.has_value()) {
+            glActiveTexture(GL_TEXTURE0 + 1);
+            glBindTexture(GL_TEXTURE_2D, passData.texture.value());
+            glUniform1i(shader.gPreviousPassTextureHandle, 1);
+        }
+
+        glUniform2f(shader.gTextureSizeHandle, getTextureWidth(), getTextureHeight());
+        glUniform1f(
+            shader.gScreenDensityHandle,
+            std::min(
+                (float) width / (getTextureWidth() * crop.getWidth()),
+                (float) height / (getTextureHeight() * crop.getHeight())
+            )
+        );
+
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+
+        glDisableVertexAttribArray(shader.gvPositionHandle);
+        glDisableVertexAttribArray(shader.gvCoordinateHandle);
+
+        if (shader.gPreviousPassTextureHandle != -1 && passData.texture.has_value()) {
+            glActiveTexture(GL_TEXTURE0 + 1);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glUseProgram(0);
+    });
+
+    // The view of the main surface, for whoever draws next.
+    glViewport(0, 0, videoLayout.getScreenWidth(), videoLayout.getScreenHeight());
 }
 
 float Video::getScreenDensity() {
@@ -279,6 +344,11 @@ void Video::updateAmbient(bool enabled, float cornerRadius) {
     ambientCornerRadius = cornerRadius;
 }
 
+void Video::updateCrop(Rect crop) {
+    videoLayout.updateCrop(crop);
+    isDirty = true;
+}
+
 void Video::updateRotation(float rotation) {
     videoLayout.updateRotation(rotation);
 }
@@ -292,13 +362,15 @@ Video::Video(
     bool immersiveModeEnabled,
     Rect viewportRect,
     ImmersiveMode::Config immersiveModeConfig,
-    unsigned int viewportAlignment
+    unsigned int viewportAlignment,
+    SecondScreen* secondScreen
 ) :
     requestedShaderConfig(std::move(shaderConfig)),
     skipDuplicateFrames(skipDuplicateFrames),
     immersiveModeEnabled(immersiveModeEnabled),
     immersiveMode(immersiveModeConfig),
-    videoLayout(bottomLeftOrigin, rotation, viewportRect, viewportAlignment) {
+    videoLayout(bottomLeftOrigin, rotation, viewportRect, viewportAlignment),
+    secondScreen(secondScreen) {
 
     printGLString("Version", GL_VERSION);
     printGLString("Vendor", GL_VENDOR);

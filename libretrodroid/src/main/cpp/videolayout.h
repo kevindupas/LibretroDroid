@@ -42,6 +42,19 @@ public:
 
     void updateRotation(float rotation);
 
+    /** NewGBA: part of the frame shown (0..1, origin at the top left of the picture). */
+    void updateCrop(Rect crop);
+
+    /** Texture coordinates of a part of the frame, in the vertex order of this layout. */
+    static std::array<float, 12> textureCoordinatesFor(Rect crop, bool bottomLeftOrigin);
+
+    /** A quad covering the whole output, the picture upright. */
+    static std::array<float, 12> fullVertices(bool bottomLeftOrigin);
+
+    bool isBottomLeftOrigin() const { return bottomLeftOrigin; }
+
+    std::array<float, 12>& getFullTextureCoordinates() { return fullTextureCoordinates; }
+
     std::array<float, 12>& getForegroundVertices() { return foregroundVertices; }
     std::array<float, 12>& getBackgroundVertices() { return backgroundVertices; }
     std::array<float, 12>& getFramebufferVertices() { return framebufferVertices; }
@@ -104,6 +117,8 @@ private:
         1.0F,
     };
 
+    std::array<float, 12> fullTextureCoordinates = textureCoordinates;
+
     std::array<float, 12> backgroundVertices = {
         -1.0F,
         -1.0F,
@@ -155,6 +170,7 @@ private:
     float rotation = 0.0F;
     float aspectRatio = 1;
     Rect viewportRect = Rect(0.0F, 0.0F, 1.0F, 1.0F);
+    Rect crop = Rect(0.0F, 0.0F, 1.0F, 1.0F);
 
     unsigned screenWidth = 0;
     unsigned screenHeight = 0;

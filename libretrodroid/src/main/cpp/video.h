@@ -28,6 +28,7 @@
 #include "utils/rect.h"
 #include "immersivemode.h"
 #include "videolayout.h"
+#include "secondscreen.h"
 
 namespace libretrodroid {
 
@@ -63,7 +64,8 @@ public:
         bool immersiveMode,
         Rect viewportRect,
         ImmersiveMode::Config immersiveModeConfig,
-        unsigned int viewportAlignment
+        unsigned int viewportAlignment,
+        SecondScreen* secondScreen = nullptr
     );
 
     VideoLayout& getLayout() { return videoLayout; }
@@ -77,6 +79,8 @@ public:
     /** NewGBA: blurred background around the game; a positive radius rounds the corners of the game. */
     void updateAmbient(bool enabled, float cornerRadius);
     void updateShaderType(ShaderManager::Config shaderConfig);
+    /** NewGBA: part of the frame shown on the main surface. */
+    void updateCrop(Rect crop);
 
     void renderFrame();
 
@@ -92,6 +96,7 @@ public:
 
 private:
     void updateProgram();
+    void renderSecondScreen();
 
     float getScreenDensity();
     float getTextureWidth();
@@ -116,6 +121,7 @@ private:
     VideoLayout videoLayout;
 
     std::unique_ptr<Renderer> renderer;
+    SecondScreen* secondScreen = nullptr;
 };
 
 }

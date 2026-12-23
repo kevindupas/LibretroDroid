@@ -21,6 +21,8 @@
 #include <jni.h>
 
 #include <EGL/egl.h>
+#include <android/native_window.h>
+#include "secondscreen.h"
 
 #include <string>
 #include <vector>
@@ -62,6 +64,13 @@ public:
     void operator=(LibretroDroid const&) = delete;
 
     void setViewport(Rect viewportRect);
+    /** NewGBA: part of the frame on the main surface, and the window showing another part. */
+    void setCrop(Rect crop);
+    void setSecondScreen(ANativeWindow* window, Rect crop);
+    /** NewGBA: pointer position in the whole frame (0..1); outside means released. */
+    void onPointerEvent(float x, float y);
+    /** NewGBA: draws the last frame again, for a second screen that appeared while the game is paused. */
+    void refreshVideo();
 
 private:
     LibretroDroid() {}
@@ -204,6 +213,8 @@ private:
 
     Rect viewportRect = Rect(0.0F, 0.0F, 1.0F, 1.0F);
     unsigned int viewportAlignment = V_ALIGN_CENTER;
+    Rect cropRect = Rect(0.0F, 0.0F, 1.0F, 1.0F);
+    SecondScreen secondScreen;
     float screenRefreshRate = 60.0;
     int openglESVersion = 2;
     bool skipDuplicateFrames = false;
