@@ -164,6 +164,7 @@ void Achievements::loadGame(
         coreMemoryData = getMemoryData;
         coreMemorySize = getMemorySize;
         memoryReady = rc_libretro_memory_init(&memoryRegions, memoryMap, &coreMemoryInfo, consoleId) != 0;
+        LOGI("RetroAchievements: memory for console %u: ready=%d, %u regions, %u bytes, core map %s", consoleId, memoryReady ? 1 : 0, memoryRegions.count, (unsigned) memoryRegions.total_size, memoryMap ? "given" : "absent");
     }
     rc_client_begin_load_game(rc, hash.c_str(), &Achievements::onGameLoaded, this);
 }
@@ -539,6 +540,7 @@ void Achievements::onEvent(const rc_client_event_t* event, rc_client_t* client) 
     switch (event->type) {
         case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED: {
             const rc_client_achievement_t* achievement = event->achievement;
+            LOGI("RetroAchievements: unlocked %u %s", achievement->id, achievement->title);
             appendField(json, "type", "unlock");
             appendField(json, "id", (long long) achievement->id);
             appendField(json, "title", achievement->title);
